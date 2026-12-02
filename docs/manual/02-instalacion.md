@@ -6,15 +6,15 @@ Qué hay que grabar en la placa y con qué herramienta. Son **dos pasos obligato
 
 Para una Console 60K recién sacada de la caja, o para dejarla como nueva. Los pasos 1 y 2 se hacen con el PC, **una sola vez**; del 3 en adelante todo va desde el propio MSX.
 
-**Qué necesitas.** La placa y un cable USB-C; un PC con Windows; una microSD de marca y Clase 10; y, para que el MSX baje cosas de internet, el módulo ESP32-C6 con su firmware (sección 3) y una red WiFi de 2,4 GHz. De la release de GitHub: `bl616_msximus_v3.8_60k.zip`, `MSXimus_v3.8.4.fs`, `pack_bios_msximus.bin` y `MXUPDATE.COM`. **Las ondas del OPL4 (`yrw801.bin`) no hacen falta:** las baja `MXUPDATE`.
+**Qué necesitas.** La placa y un cable USB-C; un PC con Windows; una microSD de marca y Clase 10; y, para que el MSX baje cosas de internet, el módulo ESP32-C6 con su firmware (sección 3) y una red WiFi de 2,4 GHz. De la release de GitHub: `bl616_msximus_v3.8_60k.zip`, `MSXimus_v3.8.9_V9968.fs` (o `MSXimus_v3.8.9_g3d.fs` para geo3d), `pack_bios_msximus_nextor3.bin` y `MXUPDATE.COM`. **Las ondas del OPL4 (`yrw801.bin`) no hacen falta:** las baja `MXUPDATE`.
 
 | # | Qué | Con qué | Dónde se explica |
 |---|---|---|---|
 | 1 | **El firmware del BL616**: mantén **BOOT** pulsado al enchufar el USB, carga el `flash_prog_cfg.ini` del ZIP y graba. Obligatorio y el primero: sin él sale el firmware de fábrica de Sipeed | BLDevCube | sección 2 |
-| 2 | **El core y el pack**: el `.fs` en `0x000000` y `pack_bios_msximus.bin` en `0x400000`, a la flash SPI externa. Después, **apagar y encender** (un reset no basta). Tiene que salir el MSXimus | Gowin Programmer | sección 1 |
+| 2 | **El core y el pack**: el `.fs` en `0x000000` y `pack_bios_msximus_nextor3.bin` en `0x400000`, a la flash SPI externa. Después, **apagar y encender** (un reset no basta). Tiene que salir el MSXimus | Gowin Programmer | sección 1 |
 | 3 | **La tarjeta SD**, preparada con [MSX SD Maker](https://github.com/Papipapito/SD_Maker) (deja `MXUPDATE.COM` en `FPGA\`, en el `PATH`). Se pone en la placa y se enciende: arranca MSX-DOS (si sale el navegador, **ESC**) | MSX SD Maker | [capítulo 03](03-tarjeta-sd.md), [06](06-msxdos-nextor.md) |
 | 4 | **La WiFi**: tecla **W**, *Scan/Join Access Points*, tu red y su contraseña. Se guarda en el módulo | el menú | [capítulo 07](07-wifi-file-hunter.md) |
-| 5 | **`MXUPDATE /N`** desde MSX-DOS: se actualiza a sí mismo, baja la última versión (variante **1** = Nextor 2.1.4 y menú en castellano), la comprueba y la graba (**S**; unos 9 minutos, sin apagar). Al acabar pregunta `Bajarlas e instalarlas ahora?` por las ondas del OPL4 (**S**; unos 5 minutos más). Con `Listo`, **apagar y encender**. MXUPDATE reconoce la placa (60K o 138K) por el chip del core que hay grabado y deja el core, el pack y las ondas en las direcciones de cada una (y rechaza un `.UPD` de la otra): aquí no se teclea ninguna dirección. | `MXUPDATE.COM` | [capítulo 11](11-actualizar.md) |
+| 5 | **`MXUPDATE /N`** desde MSX-DOS: se actualiza a sí mismo, baja la última versión (elige V9968 o g3d, con Nextor 3 y menú en castellano o inglés; propone el que tienes), la comprueba y la graba (**S**; unos 9 minutos, sin apagar). Al acabar pregunta `Bajarlas e instalarlas ahora?` por las ondas del OPL4 (**S**; unos 5 minutos más). Con `Listo`, **apagar y encender**. MXUPDATE reconoce la placa (60K o 138K) por el chip del core que hay grabado y deja el core, el pack y las ondas en las direcciones de cada una (y rechaza un `.UPD` de la otra): aquí no se teclea ninguna dirección. | `MXUPDATE.COM` | [capítulo 11](11-actualizar.md) |
 
 Y ya está: core y pack al día y el MoonSound con sus ondas. A partir de aquí, `MXUPDATE /N` para ponerse al día y `MXUPDATE /O` si alguna vez hay que volver a poner las ondas; si la placa ya tiene la última versión y solo faltan las ondas, basta `MXUPDATE /O`.
 
@@ -26,7 +26,7 @@ Tres ficheros, cada uno a una dirección distinta de la misma flash:
 
 | Fichero | Dirección | Obligatorio |
 |---|---|---|
-| El core: `MSXimus_v3.8.4.fs` en la release (en las entregas de `files/<fecha>/` se llama `msximus_v3.x_dadoNNNN.fs`) | **0x000000** | Sí |
+| El core: `MSXimus_v3.8.9_V9968.fs` (o `MSXimus_v3.8.9_g3d.fs`, V9968 + geo3d sin OPL4) en la release (en las entregas de `files/<fecha>/` se llama `msximus_v3.x_dadoNNNN.fs`) | **0x000000** | Sí |
 | El pack de BIOS, `pack_bios_msximus*.bin` | **0x400000** | Sí, sin él la máquina no arranca |
 | `yrw801.bin`, la ROM de ondas del MoonSound (va como `.bin` porque el Programmer de Gowin no coge `.rom`; si tienes un `yrw801.rom`, renómbralo) | **0x500000** | No, y **ya no va en la release**: con el core en marcha, `MXUPDATE /N` ofrece bajarla de msx.barcelona y grabarla (o `MXUPDATE /O` cuando quieras; [capítulo 11](11-actualizar.md)). A mano solo si ya tienes tu `yrw801.bin` |
 
@@ -52,9 +52,9 @@ Hay cuatro packs iguales en todo salvo el idioma del menú y el kernel de disco 
 
 | Pack | Menú | Nextor |
 |---|---|---|
-| `pack_bios_msximus.bin` | castellano | **2.1.4**, el estable, el que quieres |
-| `pack_bios_msximus_en.bin` | inglés | **2.1.4** |
-| `pack_bios_msximus_nextor3.bin` | castellano | **3.0** |
+| `pack_bios_msximus.bin` | castellano | **2.1.4** (en la release v3.8.4) |
+| `pack_bios_msximus_en.bin` | inglés | **2.1.4** (en la release v3.8.4) |
+| `pack_bios_msximus_nextor3.bin` | castellano | **3.0**, el de la v3.8.9 |
 | `pack_bios_msximus_en_nextor3.bin` | inglés | **3.0** |
 
 Y de cada uno, una variante internacional y una japonesa, que cambian la BIOS y la SubROM. Quien prefiera montar el pack con sus propias ROMs tiene el [Pack Builder del MSXnano](https://github.com/Papipapito/MSXnano), que las ensambla con Nextor incluido. El [capítulo 04 de la referencia técnica](../tecnica/04-pack-bios.md) describe qué lleva y en qué orden.

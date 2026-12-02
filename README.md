@@ -3,25 +3,25 @@
 <h1 align="center">MSXimus</h1>
 <p align="center"><b>A complete MSX2+ on a Tang Console 60K — now with the V9968 VDP</b></p>
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-v3.8.9%20beta-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-v3.8.9-blue">
   <img alt="fpga" src="https://img.shields.io/badge/FPGA-Gowin%20GW5AT--60-green">
   <img alt="license" src="https://img.shields.io/badge/license-GPLv3-orange">
 </p>
 
 <p align="center">🇪🇸 <a href="README.es.md">Versión en castellano</a></p>
 
-# Two firmwares, one repository (v3.8.9 beta)
+# Two firmwares: V9968, or V9968 + geo3d (v3.8.9)
 
 From v3.8.9 the Console 60K has **two firmwares built from the same source tree**, with the same fixes and the same version number as the Console 138K:
 
-| Firmware | VDP | For |
+| Firmware | What it has | For |
 |---|---|---|
-| **V9968** | Takayuki Hara's (HRA!) V9968: everything the V9958 does plus its own modes, up to v0.99.14 (the 4 MB VRAM in banks of v0.99.11 does not fit in the 60K) | The V9968 demos and software, and the usual MSX2+ catalogue |
-| **V9958** | The classic V9958 of the OCM / ESE lineage | The most compatible, with room to spare in the FPGA (88 % against 98 %) |
+| **V9968** | Takayuki Hara's (HRA!) V9968 up to v0.99.14 (the 4 MB VRAM in banks of v0.99.11 does not fit in the 60K) **and the OPL4 (MoonSound)** | The usual choice: the V9968 demos and software, the MSX2+ catalogue and MoonSound music |
+| **g3d** | The same V9968 plus **geo3d**, Alex Moncks' 3D coprocessor (9Dh/9Fh, mirrored at 8Dh/8Fh), **without the OPL4** | geo3d games and demos. The 60K only has room for geo3d where the MoonSound was |
 
-Both carry the OPL4 (MoonSound), SCC, MSX-Audio and MSX-Music, Nextor 3 and the F12 panel. You can switch between them at any time with **`MXUPDATE /N`** (or `/B` for the beta channel): MXUPDATE 1.8 lists both firmwares and proposes the one you have installed. The GitHub release carries both `.fs` files.
+Both carry SCC, MSX-Audio, MSX-Music, Nextor 3 and the F12 panel. You can switch between them at any time with **`MXUPDATE /N`**: MXUPDATE 1.8 lists both firmwares and proposes the one you have installed. The OPL4 waves stay in the flash, so going back from g3d to V9968 brings the MoonSound back as it was. The GitHub release carries both `.fs` files.
 
-The V9958 edition lived for a while in its own repository, [MSXimus_V9958](https://github.com/Papipapito/MSXimus_V9958); it is now this repository's V9958 firmware.
+The V9958 edition that lived for a while in [MSXimus_V9958](https://github.com/Papipapito/MSXimus_V9958) (archived) is no longer published: the V9968 does everything a V9958 does.
 
 <p align="center"><img src="docs/img/v9968_devcon.jpg" alt="The V9968 DEVCON demo running on the MSXimus" width="820"/></p>
 <p align="center"><i>HRA!'s official V9968 demo, running on the MSXimus.</i></p>
@@ -44,7 +44,7 @@ That is a change at the foundation rather than on the surface, and it earned its
 
 ## What's inside
 
-**Video** · Full-screen 720p HDMI output · **V9968** or V9958 · CRT-style borders · scanlines toggle, right from the menu
+**Video** · Full-screen 720p HDMI output · **V9968** · **geo3d** 3D coprocessor (g3d firmware) · CRT-style borders · scanlines toggle, right from the menu
 
 **Audio** · PSG · dual SCC with stereo · OPLL (MSX-Music) · **MSX-Audio Y8950** with FM and ADPCM-B · full **MoonSound / OPL4**: FM (OPL3) plus 24-voice wavetable
 
@@ -81,13 +81,13 @@ The fan is not needed for operation. If you fit one, the core drives it by itsel
 
 For a Console 60K fresh out of the box, or to bring one back to a clean state. Steps **1 and 2 are done with the PC, once**; from step 3 on everything is done from the MSX itself, no PC.
 
-**What you need.** The board and a USB-C cable; a Windows PC; a good-brand Class 10 microSD; and, for the MSX to download things from the internet, the ESP32-C6 module with its firmware ([Wiring the ESP32-C6](#wiring-the-esp32-c6-wifi)) and a 2.4 GHz WiFi network. From the GitHub release: `bl616_msximus_v3.8_60k.zip`, `MSXimus_v3.8.4.fs`, `pack_bios_msximus.bin` and `MXUPDATE.COM`. **You do not need the OPL4 waves (`yrw801.bin`):** `MXUPDATE` downloads them.
+**What you need.** The board and a USB-C cable; a Windows PC; a good-brand Class 10 microSD; and, for the MSX to download things from the internet, the ESP32-C6 module with its firmware ([Wiring the ESP32-C6](#wiring-the-esp32-c6-wifi)) and a 2.4 GHz WiFi network. From the GitHub release: `bl616_msximus_v3.8_60k.zip`, `MSXimus_v3.8.9_V9968.fs` (or `MSXimus_v3.8.9_g3d.fs` for geo3d), `pack_bios_msximus_nextor3.bin` and `MXUPDATE.COM`. **You do not need the OPL4 waves (`yrw801.bin`):** `MXUPDATE` downloads them.
 
 1. **The BL616 firmware** (mandatory, and first). Hold **BOOT** while plugging in the USB, open **BLDevCube**, load the ZIP's `flash_prog_cfg.ini` and flash. Without it, power-on gives Sipeed's factory firmware, not the MSXimus. [Details](#flashing-the-bl616).
-2. **The core and the pack into the SPI flash**, with the **Gowin Programmer**: the `.fs` at `0x000000` and `pack_bios_msximus.bin` at `0x400000`, both to the external SPI flash (*exFlash* operations). Then **power-cycle** the board: a reset is not enough. The MSXimus should come up; if something else does, see [How to flash](#how-to-flash). That ends the PC part.
+2. **The core and the pack into the SPI flash**, with the **Gowin Programmer**: the `.fs` at `0x000000` and `pack_bios_msximus_nextor3.bin` at `0x400000`, both to the external SPI flash (*exFlash* operations). Then **power-cycle** the board: a reset is not enough. The MSXimus should come up; if something else does, see [How to flash](#how-to-flash). That ends the PC part.
 3. **The SD card.** Prepare it with [MSX SD Maker](https://github.com/Papipapito/SD_Maker): it partitions it the way Nextor does, copies the system and puts `MXUPDATE.COM` in the `FPGA` folder, which is on the `PATH`. Put it in the board and power on: the machine boots MSX-DOS (if the card browser shows up, press **ESC**; [chapter 06](docs/manual/06-msxdos-nextor.md)). Without MSX SD Maker, any FAT16 SD with Nextor (`NEXTOR.SYS` and `COMMAND2.COM` in the root) and `MXUPDATE.COM` copied over will do.
 4. **WiFi.** In the card browser, or during the logo, press **W**, go to *Scan/Join Access Points*, pick your network and type the password. It is stored in the module: it connects by itself at power-on ([chapter 07](docs/manual/07-wifi-file-hunter.md)).
-5. **`MXUPDATE /N`**, from MSX-DOS. It first updates itself and relaunches. Then it says which core you have and which one is on msx.barcelona, and asks for the variant: **1** is the usual one (Nextor 2.1.4, Spanish menu); 2 to 4 switch to Nextor 3 or the English menu and need an SD prepared for it. It downloads the file, checks it and asks `Fichero correcto. Grabar en la flash? (S/N)` (file OK, flash it?): **S**, and **do not power off** (about 9 minutes). Because a freshly flashed board has no OPL4 waves, when done it asks `Bajarlas e instalarlas ahora? (S/N)` (download and install them now?): **S** (about 5 more minutes). When it says `Listo`, **power-cycle**. MXUPDATE recognises the board (60K or 138K) from the core chip that is flashed and puts the core, the pack and the waves at each board's own addresses: no address is typed here.
+5. **`MXUPDATE /N`**, from MSX-DOS. It first updates itself and relaunches. Then it says which core you have and which one is on msx.barcelona, and asks for the image: the **V9968** or **g3d** firmware (V9968 + geo3d, without the OPL4), each with Nextor 3 and the menu in Spanish or English; MXUPDATE 1.8 proposes the one you have installed (Enter). It downloads the file, checks it and asks `Fichero correcto. Grabar en la flash? (S/N)` (file OK, flash it?): **S**, and **do not power off** (about 9 minutes). Because a freshly flashed board has no OPL4 waves, when done it asks `Bajarlas e instalarlas ahora? (S/N)` (download and install them now?): **S** (about 5 more minutes). When it says `Listo`, **power-cycle**. MXUPDATE recognises the board (60K or 138K) from the core chip that is flashed and puts the core, the pack and the waves at each board's own addresses: no address is typed here.
 6. **That's it.** Core and pack up to date, and the MoonSound with its waves. From here on, `MXUPDATE /N` whenever you want to catch up, and `MXUPDATE /O` if you ever need the waves again (if you already have the latest version and only the waves are missing, `MXUPDATE /O` alone is enough).
 
 If something doesn't go as described, [Updating from the MSX](#updating-from-the-msx) and [manual chapter 11](docs/manual/11-actualizar.md) explain every message.
@@ -100,7 +100,7 @@ If something doesn't go as described, [Updating from the MSX](#updating-from-the
 
 | # | File | Address | Required? |
 |---|---|---|---|
-| 1 | `MSXimus_v3.8.4.fs` | **`0x000000`** | Yes — this is the core |
+| 1 | `MSXimus_v3.8.9_V9968.fs` (or `_g3d.fs`) | **`0x000000`** | Yes — this is the core |
 | 2 | BIOS pack (`pack_bios_msximus*.bin`) | **`0x400000`** | Yes — the MSX won't boot without it |
 | 3 | `yrw801.bin` | **`0x500000`** | No, and it is **no longer in the release**: once the core runs, `MXUPDATE /N` offers to download the OPL4 waves from msx.barcelona and flashes them (or `MXUPDATE /O` any time). By hand only if you already have your own `yrw801.bin` (as `.bin`: Gowin's Programmer does not accept `.rom`) |
 
@@ -136,9 +136,9 @@ There are **four builds of the same pack**: the menu in Spanish or in English, a
 
 | Pack | Menu | Nextor |
 |---|---|---|
-| `pack_bios_msximus.bin` | Spanish | **2.1.4** — the stable one |
-| `pack_bios_msximus_en.bin` | English | **2.1.4** — the stable one |
-| `pack_bios_msximus_nextor3.bin` | Spanish | **3.0** — Nextor 3 |
+| `pack_bios_msximus.bin` | Spanish | **2.1.4** — in the [v3.8.4 release](https://github.com/Papipapito/MSXimus/releases/tag/v3.8.4) |
+| `pack_bios_msximus_en.bin` | English | **2.1.4** — in the [v3.8.4 release](https://github.com/Papipapito/MSXimus/releases/tag/v3.8.4) |
+| `pack_bios_msximus_nextor3.bin` | Spanish | **3.0** — Nextor 3, the one of v3.8.9 |
 | `pack_bios_msximus_en_nextor3.bin` | English | **3.0** — Nextor 3 |
 
 If you would rather build the pack from your own ROMs, there's the [**MSXnano Pack Builder**](https://github.com/Papipapito/MSXnano), which assembles the file from them, Nextor included.
@@ -288,7 +288,7 @@ The Bambu Studio project, the STLs, the print settings and the assembly notes ar
 
 ## Status
 
-**v3.8.9 beta (02/12/2026): two firmwares, V9958 and V9968.** Published on the beta channel of msx.barcelona (`MXUPDATE /B`) and as a GitHub pre-release. The V9968 brings HRA!'s v0.99.2 to v0.99.14 fixes, the Rescate Atlántida and North & South fixes and the two command-register fixes asked for by HRA!'s `VDPREG.COM` test (0 failures of 610 in simulation). **Not yet tested on hardware.** The stable channel stays at the previous version until it is.
+**v3.8.9 (02/12/2026): two firmwares, V9968 and g3d (V9968 + geo3d, without the OPL4).** Published on the stable channel of msx.barcelona (`MXUPDATE /N`) and as the GitHub release. The V9968 brings HRA!'s v0.99.2 to v0.99.14 fixes, the Rescate Atlántida and North & South fixes and the two command-register fixes asked for by HRA!'s `VDPREG.COM` test (0 failures of 610 in simulation). **Both tested on hardware on 02/12/2026.**
 
 ### v3.8.4
 
@@ -296,7 +296,7 @@ The Bambu Studio project, the STLs, the print settings and the assembly notes ar
 
 ### Building each firmware
 
-`fpga/build.tcl` with the Gowin IDE 1.9.12 (`gw_sh build.tcl` from `fpga/`). The tree is kept in the **V9958** configuration: built as it is, it gives the V9958 firmware (remove the two `INS_LOC "u_vddr3/..."` lines from `constraints/msx_console60k.cst` first: they pin the V9968's DDR3 interface, which this build does not have). For the **V9968** firmware, uncomment `` `define ENABLE_V9968_VDP`` and `` `define ENABLE_VRAM_DDR3`` in `top.v` and set `USE_V9968 1` and `USE_VRAM_DDR3 1` in `build.tcl`. The V9968 fills 98 % of the chip: place and route has to be tried with several seeds until one meets timing.
+`fpga/build.tcl` with the Gowin IDE 1.9.12 (`gw_sh build.tcl` from `fpga/`). For the **V9968** firmware, uncomment `` `define ENABLE_V9968_VDP`` and `` `define ENABLE_VRAM_DDR3`` in `top.v` and set `USE_V9968 1` and `USE_VRAM_DDR3 1` in `build.tcl`. For **g3d**, on top of that, uncomment `` `define ENABLE_GEO3D`` and `` `define GEO3D_CE``, comment out the four MoonSound defines (`ENABLE_OPL4FM`, `ENABLE_WAVE_DDR3`, `ENABLE_WAVE_LOADER`, `ENABLE_OPL4_WAVE`) and set `USE_GEO3D 1` in `build.tcl` (it needs Python in the `PATH`). The V9968 fills 98 % of the chip and g3d 93 %: place and route has to be tried with several seeds until one meets timing. (Built as it is, the tree still gives the old V9958 firmware, which is no longer published.)
 
 ## Repository layout
 
@@ -313,12 +313,15 @@ tools/           Testbenches and validation utilities
   mxupd.py       Builds the .UPD files and the update manifest
 ```
 
-## What's new in v3.8.9 beta (02/12/2026)
+## What's new in v3.8.9 (02/12/2026)
 
-- **Two firmwares from the same tree**, V9968 and V9958, with the same version number as the 138K (port 29h = 9). The F12 panel works in both.
+- **Two firmwares from the same tree**, V9968 and **g3d** (V9968 + geo3d, without the OPL4), with the same version number as the 138K (port 29h = 9). The F12 panel works in both.
+- **geo3d on the 60K:** Alex Moncks' 3D coprocessor, the same as on the 138K and the MSXimus Z, at 9Dh/9Fh and mirrored at 8Dh/8Fh. It draws through the V9968 command engine. It takes the MoonSound's room (20 BSRAM blocks against 15), so the g3d firmware has no OPL4; the waves stay in the flash for when you go back to V9968.
 - **V9968:** HRA!'s v0.99.2 to v0.99.14 (line interrupts, command registers left as on the V9958, sprites, scroll, SCREEN 8 with EPAL = 0, SCREEN 10-12...), the write after a read-address setup goes to A+1 (Rescate Atlántida), and the two fixes asked for by `VDPREG.COM`: after LMCM, TR is no longer re-armed with the engine idle, and LFMC starts with an empty CPU queue (CLR is the ink colour).
 - **Both:** the BIOS mirrored in page 0 of subslots 0-1 to 0-3 (North & South's tape loader).
-- **MXUPDATE 1.8:** offers the two 60K firmwares and proposes the installed one; up to 8 images per board and file names of up to 31 characters (the network update of 3.8.4-V9958 could not be downloaded with `/N /R`).
+- **MXUPDATE 1.8:** offers the two 60K firmwares and proposes the installed one (g3d is recognised because it has no OPL4); up to 8 images per board and file names of up to 31 characters.
+- **Nextor 3 only:** the 3.8.9 images carry Nextor 3.0 (Spanish or English menu). Nextor 2.1.4 stays in the v3.8.4 release.
+- **The V9958 firmware is withdrawn.** It was offered in the 3.8.9 beta, but on hardware it started in 4:3 and Nextor hung; the V9968 covers it.
 
 ## What's new in v3.8.4 (GitHub release since 10/11/2026)
 
@@ -445,6 +448,7 @@ I didn't build this alone — not even close. Everything here stands on the work
 
 - **[Takayuki Hara — HRA!](https://github.com/hra1129)** — author of the **V9968**, the VDP that makes this version special, of the DEVCON demo and of the whole test suite it was validated against. Thank you for publishing and documenting it so well.
 - **[Albert Herranz — herraa1](https://github.com/herraa1)** — the MSXgl demo port (`ru66-v9968-demo`), the V9968 cartridge and the reference material that made debugging the core possible.
+- **[Alex Moncks](https://github.com/alexmoncks)** — **geo3d**, the 3D geometry coprocessor for MSX + V9968 of the g3d firmware (MIT).
 
 ### Audio
 

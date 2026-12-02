@@ -49,7 +49,7 @@ MXUPDATE /H   /?        la ayuda: las ordenes, sin tocar nada (vale en cualquier
 1. Configura antes la WiFi con la tecla **W** del menú ([capítulo 07](07-wifi-file-hunter.md)).
 2. Arranca en MSX-DOS y escribe `MXUPDATE /N` (o solo `MXUPDATE` si no tienes el fichero: te ofrece bajarlo). Lo que baja se queda en la carpeta en la que estés.
 3. Dice qué core tienes (`Core instalado: 3.8.0 (60K)`) y pregunta al servidor: `Version en el servidor: 3.8.0b3`, con una nota de qué trae.
-4. Elige la variante, del 1 al 4: Nextor 2.1.4 o 3, menú en castellano o en inglés. Si cambias de Nextor, avisa: la SD tiene que llevar el `NEXTOR.SYS` de ese Nextor ([MSX SD Maker](https://github.com/Papipapito/SD_Maker) la prepara) o MSX-DOS no arrancará.
+4. Elige la imagen. En la 60K, desde la 3.8.9, son cuatro: el firmware **V9968** o el **g3d** (V9968 + el coprocesador 3D geo3d, sin el OPL4), con Nextor 3 y el menú en castellano o en inglés. MXUPDATE 1.8 marca con `*` el firmware que tienes y lo propone con Intro. Al volver de g3d a V9968 el MoonSound suena otra vez: las ondas no se borran de la flash. Si cambias de Nextor, avisa: la SD tiene que llevar el `NEXTOR.SYS` de ese Nextor ([MSX SD Maker](https://github.com/Papipapito/SD_Maker) la prepara) o MSX-DOS no arrancará.
 5. La baja a la SD con el nombre de la placa (`MSXIMUS.UPD` en el 60K), la comprueba entera y pregunta `Fichero correcto. Grabar en la flash? (S/N)`.
 6. **S**: `Grabando. NO APAGUES EL MSX.` Al acabar relee la flash y comprueba los CRC otra vez.
 7. `Listo. Apaga y vuelve a encender el MSXimus.` El core nuevo entra al encender.

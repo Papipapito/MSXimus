@@ -355,7 +355,7 @@ El número de la 138K (puerto 29h = 9) y los mismos arreglos. Publicada en el ca
 
 - **Dos firmwares del mismo código:**
   - **V9968**: HRA! v0.99.2 a v0.99.14 (sin la v0.99.11, los bancos de 4 MB, que no caben), la escritura tras poner una dirección de lectura va a A+1 (Rescate Atlántida) y los dos arreglos que pide VDPREG.COM de HRA!: el TR tras un LMCM, y LFMC arranca con la cola de la CPU vacía (el CLR es la tinta). Simulado con el script de VDPREG: 0 fallos de 610.
-  - **V9958**: el VDP clásico de 	n_vdp_v3_v9958, sin V9968 ni geo3d. La línea MSXimus_V9958 traída a este árbol: el /WAIT a 1, el arranque sin esperar a la DDR3 y el panel F12 de los dos firmwares en msx2hdmi.
+  - **V9958**: el VDP clásico de `tn_vdp_v3_v9958`, sin V9968 ni geo3d. La línea MSXimus_V9958 traída a este árbol: el /WAIT a 1, el arranque sin esperar a la DDR3 y el panel F12 de los dos firmwares en msx2hdmi.
 - **Los dos:** la BIOS repetida en la página 0 de los subslots 0-1 a 0-3 (North & South).
 - **MXUPDATE 1.8** propone el firmware instalado (el V9968 responde en su puerto #4, 9Ch; el V9958 no) y lee hasta 8 imágenes por placa y nombres de hasta 31 caracteres. `mxupd.py publicar --firmware v58=... --firmware v68=...` deja cuatro imágenes con Nextor 3, en castellano y en inglés.
 
@@ -365,3 +365,21 @@ El número de la 138K (puerto 29h = 9) y los mismos arreglos. Publicada en el ca
 | V9958 | dado 6217, CLS 88 %, md5 `40982e35` (`.bin` `394321d2`) |
 
 **Sin probar en placa.**
+
+## v3.8.9 (2 de diciembre de 2026, publicada, tag `v3.8.9`): V9968 y g3d; la V9958 se retira
+
+La beta pasa a estable con **otros dos firmwares**: el V9968 de la beta y uno nuevo, **g3d**. La V9958 deja de ofrecerse.
+
+- **V9958 retirada.** En placa, la V9958 arrancaba en 4:3 y el Nextor se colgaba tras «Searching: UNKOWN». El V9968 hace todo lo que hace un V9958, así que la 60K se queda con él. El RTL del V9958 sigue en el árbol, pero no se publica.
+- **g3d = V9968 + geo3d, sin OPL4.** El coprocesador 3D de Alex Moncks (MIT, el de la 138K y del MSXimus Z) va en 9Dh/9Fh y en sus espejos 8Dh/8Fh. Su motor va a clk_86 con clock enable 1/2 y escribe LINE/LRMM en el motor de comandos del V9968 por `ext_cmd_*`.
+  - Solo cabe en el sitio del MoonSound: el geo3d ocupa 20 BSRAM y unas 6.400 de lógica; el OPL4, 15 BSRAM y unas 10.100.
+  - Se compila con `ENABLE_GEO3D`, `GEO3D_CE` y `USE_GEO3D 1`, y sin los cuatro defines del OPL4. Una guarda en `top.v` impide el geo3d junto a `ENABLE_OPL4FM`.
+  - MXUPDATE 1.8 lo reconoce porque C4h lee FFh.
+  - Las ondas siguen en la flash (0x500000), así que al volver al V9968 el MoonSound suena sin recargarlas.
+- **Probado en placa (2/12):** el V9968 y el g3d (geo3d y 16:9 bien).
+
+| | |
+|---|---|
+| V9968 | el mismo de la beta: dado 6599, `.bin` `faca25c2` |
+| g3d | dados 6607, 6619 y 6637: los tres cierran el timing, CLS 92-93 %, BSRAM 112/118. Se publica el 6607 (md5 `7095e56c`, `.bin` `611fd4d4`) |
+| Actualización | `MXUPDATE /N` (canal estable) y `/B`: `v68-` y `g3d-`, con Nextor 3 en castellano e inglés |
