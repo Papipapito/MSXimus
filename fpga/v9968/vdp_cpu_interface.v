@@ -245,6 +245,7 @@ module vdp_cpu_interface (
 	wire	[17:0]		w_next_vram_address;
 	reg					ff_vram_address_write;		//	アドレス設定が書き込み用に設定されたかどうか
 	reg					ff_vram_write;				//	実際のアクセスが書き込みアクセスかどうか
+	reg					ff_inc_rd;					//	22/11/2026: el ff_vram_address_inc en curso es de una LECTURA (post-incremento)
 	reg		[7:0]		ff_vram_wdata;
 	reg					ff_vram_address_inc;		//	アドレスインクリメント要求
 	reg					ff_vram_valid;
@@ -269,6 +270,7 @@ module vdp_cpu_interface (
 	wire				w_line_interrupt;
 	wire				w_frame_interrupt;
 	wire				w_command_end_interrupt;
+	wire				w_status_sprite_overmap;	//	MSXimus (HRA! c71bc9d, v0.98): S#0 bit6 = 5S AND NOT F
 
 	reg		[1:0]		ff_button1 = 2'd0;
 	reg		[1:0]		ff_button2 = 2'd0;
@@ -354,6 +356,11 @@ module vdp_cpu_interface (
 	//	MSXimus _162: la MISMA condicion, mas bus_valid — es el unico ciclo en el
 	//	que la transferencia existe para los dos lados del handshake.
 	assign w_bus_accept	= bus_valid & bus_ready;
+
+	//	22/11/2026 (Rescate Atlantida; de la Zynq Z1.4.25): un dato de lectura de VRAM solo vale si hay una lectura PENDIENTE (la
+	//	pre-lectura en vuelo, o una bloqueante: ff_busy de una lectura). Defensa: en la Zynq el contador de huerfanos quedo a 0.
+	wire				w_rd_pend	= ff_pf_inflight | ( ff_busy & ~ff_vram_write );
+	wire				w_rdata_ok	= vram_rdata_en & w_rd_pend;
 
 	assign w_write		= ff_bus_valid &  ff_bus_write & ~ff_busy & ~ff_pf_inflight;
 	assign w_read		= ff_bus_valid & ~ff_bus_write & ~ff_busy & ~ff_pf_inflight;
@@ -479,10 +486,12 @@ module vdp_cpu_interface (
 			ff_busy				<= 1'b0;
 			ff_pf_req			<= 1'b0;
 			ff_pf_inflight		<= 1'b0;
+			ff_inc_rd			<= 1'b0;
 		end
 		else begin
-			if( vram_rdata_en ) begin
+			if( w_rdata_ok ) begin
 				ff_vram_address_inc	<= 1'b1;
+				ff_inc_rd			<= 1'b1;	//	22/11: incremento de LECTURA (post-incremento: deja el puntero en el byte siguiente)
 				ff_pf_inflight		<= 1'b0;
 			end
 			else if( ff_vram_valid ) begin
@@ -510,6 +519,7 @@ module vdp_cpu_interface (
 				ff_vram_write		<= 1'b1;
 				ff_vram_wdata		<= ff_bus_wdata;
 				ff_vram_address_inc <= 1'b1;
+				ff_inc_rd			<= 1'b0;	//	22/11: incremento de ESCRITURA (pre-incremento salvo noinc)
 				ff_busy				<= 1'b1;
 				ff_pf_req			<= 1'b0;
 			end
@@ -569,7 +579,18 @@ module vdp_cpu_interface (
 			ff_vram_address_noinc	<= 1'b0;
 		end
 		else if( ff_vram_address_inc ) begin		//	1clock pulse
-			if( ff_vram_address_noinc ) begin
+			//	22/11/2026 (Rescate Atlantida, Dinamic; de la Zynq Z1.4.25): el contador del V9938/TMS9918 (openMSX VDP.cc) es POST-incremento:
+			//	la lectura anticipada de una puesta de direccion de LECTURA deja el puntero en A+1 y un OUT (98h) escribe AHI y luego avanza.
+			//	Aqui la escritura PRE-incrementa (salvo tras una puesta de escritura: noinc), y con la pre-lectura _149 caia en A+2 (el
+			//	original de HRA! no pre-lee y acertaba). Ahora un incremento de LECTURA avanza siempre y deja noinc = 1: la escritura
+			//	siguiente va al puntero actual, como en el silicio. Banco (Zynq): tools/v9968_sim/tb_rescate.sv +RDWR.
+			if( ff_inc_rd ) begin
+				ff_vram_address_noinc	<= 1'b1;
+				if( ff_screen_mode[4:3] == 2'b00 )	ff_vram_address[13:0]	<= w_next_vram_address[13:0];
+				else if( !ff_v9958_mode )			ff_vram_address			<= w_next_vram_address;
+				else								ff_vram_address			<= { 1'b0, w_next_vram_address[16:0] };
+			end
+			else if( ff_vram_address_noinc ) begin
 				ff_vram_address_noinc	<= 1'b0;
 			end
 			//	MSXimus _125 (re-aplicado sobre th9958): VR=0 (R#8 bit3) NO
@@ -775,12 +796,10 @@ module vdp_cpu_interface (
 			//	devuelve S#1, los comandos extendidos y el direccionamiento de
 			//	256K. Eso libera R#20[5] y R#20[6], que pasan a llevar el
 			//	entrelazado plano y la interrupcion de fin de comando.
-			//	⚠️ El comentario de cabecera de R#20 del upstream NO se actualizo
-			//	y por eso alli MIENTE; aqui va corregido.
 			//	⚠️ Requiere el byte 14 de DEVCON.COM a 0x9F (era 0xFF) y el
 			//	offset 0x377 de V9968DM.COM. Sin eso las dos herramientas de
 			//	diagnostico de HRA programan el VDP con el mapa viejo.
-			8'd20:	//	R#20 = [S16][CEIE][ILN][EPAL][SCOL][ILNS][SVNS][HS]
+			8'd20:	//	R#20 = [S16][CEIE][FIL][EPAL][SP3][ILNS][SVNS][HS]
 				begin
 					if( !ff_lock_extregs ) begin	//	gen C: solo desbloqueado por el puerto #4
 						ff_command_high_speed_mode <= ff_1st_byte[0];
@@ -803,14 +822,16 @@ module vdp_cpu_interface (
 				begin
 					ff_vertical_offset <= ff_1st_byte;
 				end
-			8'd25:	//	R#25 = [N/A][CMD][N/A][YAE][YJK][N/A][MSK][SP2]
+			8'd25:	//	R#25 = [SPS][CMD][N/A][YAE][YJK][N/A][MSK][SP2]
 				begin
 					ff_scroll_planes <= ff_1st_byte[0];
 					ff_left_mask <= ff_1st_byte[1];
 					ff_yjk_mode <= ff_1st_byte[3];
 					ff_yae_mode <= ff_1st_byte[4];
 					ff_command_enable <= ff_1st_byte[6];
-					ff_sprite_priority_shuffle <= ff_1st_byte[7];
+					if( !ff_lock_extregs && !ff_v9958_mode ) begin
+						ff_sprite_priority_shuffle <= ff_1st_byte[7];
+					end
 				end
 			8'd26:	//	R#26 = [N/A][N/A][HO8][HO7][HO6][HO5][HO4][HO3]
 				begin
@@ -902,9 +923,16 @@ module vdp_cpu_interface (
 	//	Read data latch
 	// --------------------------------------------------------------------
 
+	//	MSXimus (HRA! c71bc9d, v0.98, 10/11/2026): con F = 1 el bit 6 de S#0 (5S) se lee a 0. El 5S que se arma
+	//	durante la imagen no lo ve la rutina de la interrupcion de VSYNC (Dragon Quest II la usaba para
+	//	esconder el logo de la portada). openMSX llega a lo mismo (solo arma el 5S con F = 0, "Dragon Quest 2
+	//	needs this"); OCM-PLD lo hace solo en sprites modo 2 (ZANAC A.I.); HRA! en todos los modos, como aqui.
+	//	Leer S#0 sigue borrando el 5S como antes; el numero (_187d) no cambia.
+	assign w_status_sprite_overmap	= sprite_overmap & ~ff_frame_interrupt;
+
 	always @( posedge clk ) begin
 		case( ff_status_register_pointer )
-		4'd0:		ff_status_register <= { ff_frame_interrupt, sprite_overmap, sprite_collision, sprite_overmap_id };
+		4'd0:		ff_status_register <= { ff_frame_interrupt, w_status_sprite_overmap, sprite_collision, sprite_overmap_id };
 		4'd1:		ff_status_register <= { 2'd0, ff_v9958_mode ? c_v9958id: c_v9968id, ff_line_interrupt };
 		4'd2:		ff_status_register <= { status_transfer_ready, status_vsync, status_hsync, status_border_detect, 2'b11, status_field, status_command_execute };
 		4'd3:		ff_status_register <= sprite_collision_x[7:0];
@@ -941,7 +969,7 @@ module vdp_cpu_interface (
 		end
 		//	MSXimus _149: si la lectura completada era una PRE-lectura, su dato NO
 		//	va al bus (va al buffer, mas abajo) — el bus lo recoge en el IN.
-		else if( vram_rdata_en && !ff_pf_inflight ) begin
+		else if( w_rdata_ok && !ff_pf_inflight ) begin
 			if( vram_access_mask ) begin
 				ff_bus_rdata		<= 8'b11111111;
 			end
@@ -963,7 +991,16 @@ module vdp_cpu_interface (
 				end
 			end
 			else if( ff_port1 ) begin
-				ff_bus_rdata	<= ff_status_register;
+				//	ACK と同時に返す F/FH は、1クロック前のステータスではなく現在のフラグを使う。
+				if( ff_status_register_pointer == 4'd0 ) begin
+					ff_bus_rdata <= { ff_frame_interrupt, ff_status_register[6] & ~ff_frame_interrupt, ff_status_register[5:0] };
+				end
+				else if( ff_status_register_pointer == 4'd1 ) begin
+					ff_bus_rdata <= { ff_status_register[7:1], ff_line_interrupt };
+				end
+				else begin
+					ff_bus_rdata <= ff_status_register;
+				end
 				ff_bus_rdata_en	<= 1'b1;
 			end
 			else if( ff_port4 ) begin
@@ -1013,34 +1050,32 @@ module vdp_cpu_interface (
 			ff_lock_extregs				<= 1'b1;
 		end
 		else begin
-			//	---- frame (F) ----
+			if( w_write && ff_port4 ) begin
+				ff_lock_extregs <= ff_bus_wdata[7];
+			end
+
 			if( intr_frame ) begin
 				ff_frame_interrupt <= 1'b1;
 			end
-			else if( (w_read  && ff_port1 && ff_status_register_pointer == 4'd0)
-			      || (w_write && ff_port4 && ff_bus_wdata[0] == 1'b1) ) begin
-				//	Clear frame interrupt flag (lectura de S#0 o puerto 4 bit0)
+			else if( (w_read && ff_port1 && ff_status_register_pointer == 4'd0) ||
+			         (w_write && ff_port4 && ff_bus_wdata[0]) ) begin
 				ff_frame_interrupt <= 1'b0;
 			end
 
-			//	---- line (FH) ----
-			if( clear_line_interrupt || intr_frame ) begin
+			//	HRA! v0.99.12 (21/11/2026): IE1=0 の間は VSYNC で古い FH をクリアし、IE1=1 の保留中 FH は ACK まで保持する。
+			//	R#0/R#19 の書き込みでも FH をクリアする (ZANAC EX, Space Manbow)。
+			//	MSXimus: con IE1=1 una FH pedida en las ultimas lineas ya no la borra el VSYNC antes de que la lea la CPU;
+			//	la interrupcion nueva gana al ACK del mismo ciclo (lectura de S#0/S#1 o puerto #4).
+			if( ((clear_line_interrupt || intr_frame) && !ff_line_interrupt_enable) ||
+			    (ff_register_write && (ff_register_num == 6'd0 || ff_register_num == 6'd19)) ) begin
 				ff_line_interrupt <= 1'b0;
 			end
 			else if( intr_line ) begin
 				ff_line_interrupt <= 1'b1;
 			end
-			else if( (w_read  && ff_port1 && ff_status_register_pointer == 4'd1)
-			      || (w_write && ff_port4 && ff_bus_wdata[1] == 1'b1)
-			      || (ff_register_write && (ff_register_num == 6'd0 || ff_register_num == 6'd19)) ) begin
-				//	Clear line interrupt flag (lectura de S#1, puerto 4 bit1,
-				//	o escritura de R#0/R#19)
+			else if( (w_read && ff_port1 && ff_status_register_pointer == 4'd1) ||
+			         (w_write && ff_port4 && ff_bus_wdata[1]) ) begin
 				ff_line_interrupt <= 1'b0;
-			end
-
-			//	---- bloqueo de R#20/R#21 (gen C): bit 7 de cada escritura al puerto #4 ----
-			if( w_write && ff_port4 ) begin
-				ff_lock_extregs <= ff_bus_wdata[7];
 			end
 
 			//	---- fin de comando (CE-int) ----
@@ -1050,7 +1085,7 @@ module vdp_cpu_interface (
 			if( intr_command_end ) begin
 				ff_command_end_interrupt <= 1'b1;
 			end
-			else if( w_write && ff_port4 && ff_bus_wdata[2] == 1'b1 ) begin
+			else if( w_write && ff_port4 && ff_bus_wdata[2] ) begin
 				ff_command_end_interrupt <= 1'b0;
 			end
 		end

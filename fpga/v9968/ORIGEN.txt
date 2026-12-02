@@ -1,11 +1,22 @@
 Core V9968 de Takayuki Hara (HRA!) — hra1129/V9968_Cartridge
-Revision fijada: 5978d18 (2026-07-08)
+Base: RTL de HRA hasta 4410365 (30/09/2026). Lo no portado, con su motivo, en las secciones de abajo.
+  El gancho de geo3d de vdp.v (puertos ext_cmd_*, HRA 3e81e92, 03/10/2026) NO va en esta rama, a proposito:
+  geo3d esta en la rama geo3d del 138K y en la Zynq.
+Ultima revision del upstream: 18/10/2026, contra 122cdd1 (13/10/2026). Nada mas que portar; desde 4410365 solo:
+    3e81e92           geo3d (en esta rama no va; ver arriba)
+    9aceef9, dceec5a  opciones de rutado de su placa y readme de geo3d
+    55966fb           manual: LockExtReg (puerto #4 bit 7) a 0 para poder escribir R#20/R#21
+    f327563           manual (HR/VR de S#2 en logica positiva) y el comentario de R#20 de vdp_cpu_interface.v,
+                      [S16][CEIE][FIL][EPAL][SP3][ILNS][SVNS][HS], el mismo que aqui
+    122cdd1           placa 3rd (.cst y esquemas)
 Licencia: BSD-like no comercial de HRA! (cabeceras de cada fichero) —
 redistribucion con avisos intactos; publicacion gratuita OK, venta NO.
 Ficheros parcheados para el MSXimus (marcados "MSXimus:" en el codigo):
   - vdp_vram_interface.v  (routing de respuestas por TAG con ECO, latencia libre)
   - vdp.v                 (plumbing de vram_tag/vram_rtag al top del core)
-El resto, INTACTO. Regen/diff contra upstream: un clon de hra1129/V9968_Cartridge
+No son los unicos: de los 21 .v solo vdp_color_palette_ram, vdp_sprite_divide_table, vdp_video_double_buffer y
+vdp_video_out_bilinear son iguales a 4410365; los demas parches, en las secciones de abajo.
+Regen/diff contra upstream: V9968_Cartridge
 
 ################################################################################
 [CORRECCION 2026-07-26] EL SENTIDO DE LA MIGRACION ESTABA INVERTIDO EN ESTE DOC
@@ -49,7 +60,7 @@ snapshot th9958). Verificados uno a uno contra el repo:
                         DEVCON.COM  offset 14882 (0x3A22): 0xFF -> 0x9F
                         V9968DM.COM offset   888 (0x0378): 0xFF -> 0x9F
                       NO hay que parchear nada: los binarios del upstream VIVO
-                      (clon un clon de hra1129/V9968_Cartridge) YA traen 0x9F, y
+                      (clon V9968_Cartridge) YA traen 0x9F, y
                       difieren del arbol th9958 en ESE UNICO byte cada uno.
                       ⚠️ HALLAZGO: el V9968DM.COM que Albert ya tenia en
                       files/v9968_tests/ es BYTE-IDENTICO al del upstream vivo,
@@ -82,8 +93,8 @@ EL CAMBIO DE R#20/R#21 (0683e7e) — y por que hay dos DEVCON.COM:
       R#20[5]=flat_interlace   R#20[6]=command_end_interrupt_enable
       R#21[0]=v9958_mode
       reg_ext_command_mode = ~ff_v9958_mode ;  reg_vram256k_mode = ~ff_v9958_mode
-  ⚠️ EL COMENTARIO "R#20 = [S16][EVR][ECOM][EPAL][SCOL][ILNS][SVNS][HS]" NO SE
-  ACTUALIZO EN EL UPSTREAM: en el arbol nuevo MIENTE. En el nuestro aun es cierto.
+  Nombres de los bits de R#20 desde HRA f327563 (10/10/2026), los mismos en vdp_cpu_interface.v:
+      R#20 = [S16][CEIE][FIL][EPAL][SP3][ILNS][SVNS][HS]
   Los dos DEVCON.COM difieren en UN byte, y es exactamente ese (tabla reg/valor,
   entrada "14"=R#20): 0xFF = RTL VIEJA (th9958, la nuestra), 0x9F = RTL NUEVA.
   devcon.c NUNCA cambio: HRA parcheo el binario a mano. Por eso el .c dice 0xFF.
@@ -114,7 +125,7 @@ PARCHE 3 (_120f, 2026-07-19) - vdp_command.v: comparadores de ventana LRMM
 
 ============================================================================
 [MIGRACION th9958 — PLAN, 2026-07-21] Directiva de Albert: pasar al arbol
-th9958 de hra1129/TangCartMSX (clon en hra1129/TangCartMSX, ruta
+th9958 de hra1129/TangCartMSX (clon en TangCartMSX, ruta
 RTL/tangnano20k_vdp_cartridge_rev2_step1/src/th9958) y re-aplicar nuestros
 parches. Los 21 .v tienen los MISMOS nombres. Rama: th9958.
 
@@ -854,15 +865,187 @@ CAMPANA _166 (rc5), dados 1181/1187/1193:
      (~543 CLS) segun project_syn_rsc.xml:69/78.
 ================================================================================
 
+================================================================================
+27/09/2026 (V3.7.1, b5aee3e y 6602840) — cambio PROPIO del MSXimus en este directorio (no viene de HRA):
+- vdp_command.v: w_byte_mode (registrado como ff_byte_mode en 6602840). Los comandos rapidos (HMMV/HMMM/YMMM/HMMC)
+  avanzan 1 byte por paso en TODO modo que no sea SCREEN 5/6/7 (antes solo en SCREEN 8): en SCREEN 2 con R#25 CMD=1
+  el paso de 2 copiaba un byte si y otro no. SCREEN 5-8 bit a bit como antes (tools/v9968_sim/g2cmd_check.py,
+  60 casos). Sustituido el 30/09 por el ff_pixel_step de HRA (4410365, abajo).
+- vdp.v: el gancho de geo3d de la Zynq (ext_cmd_*) NO va en esta rama.
 ################################################################################
-[2026-09-30] V3.7.6: UPSTREAM DE HRA 44e93ec -> 4410365 (3 arreglos del 29/09), igual que la Zynq Z1.2.1.
+[2026-09-27] V3.7.1 (b5aee3e): UPSTREAM DE HRA ceeecd7 -> 44e93ec (12 commits del 09-27/09), igual que la Zynq.
+################################################################################
+PORTADOS:
+  86361d8  vdp_color_palette.v: el permiso de sprite usaba el modo de pantalla activo retrasado una celda (16 px)
+           -> sprites recortados en el borde izquierdo de la zona activa.
+  9917548  vdp_timing_control_ssg.v: R#26/R#27 se latchean en CADA linea justo antes del primer pixel visible
+           (issue #5); aqui la condicion se evalua un ciclo antes y se registra -> mismo instante.
+  9917548  vdp_sprite_makeup_pixel.v: la colision salta UNA vez por linea.
+NO PORTADOS: e64f55a/31e4464/cbe1528 (overmap 5S/9S), 965bc05 (A17 en modo V58), 88132d2 (cache VRAM compartida)
+  y fda3f26 (escalador bilineal). Los motivos y los bancos, en el ORIGEN.txt de la Zynq.
+================================================================================
+################################################################################
+[2026-09-30] V3.7.6 (aa9e3c5): UPSTREAM DE HRA 44e93ec -> 4410365 (3 arreglos del 29/09), igual que la Zynq Z1.2.1.
 ################################################################################
   05f9806  vdp_cpu_interface.v: el par del puerto 1 a medias se cancela con CUALQUIER lectura y con una escritura
-           al puerto 0 (antes solo con la lectura de status, nuestro _185). Paleta V9938: el 1er byte comparte el
-           latch con los puertos 1 y 3. Banco: tools/v9968_sim/tb_port1_latch.sv (el suyo, 12 pruebas).
-  ef12ee3  vdp_command.v: w_sy_overflow; LMMM/HMMM/YMMM con DIY acaban cuando el ORIGEN llega a Y = 0.
-  4410365  vdp_command.v: ff_pixel_step registrado al escribir R#46 = su arreglo de nuestra issue #10; sustituye a
-           nuestro ff_byte_mode de la 3.7.1 (mismo resultado, mas FG4 como SCREEN 5).
-  Ficheros identicos a los de la Zynq (MSXimus_zynq fpga/v9968, commit 05cfa53). Detalle y lo NO portado (overmap
-  5S/9S, cache compartida, escalador) en el ORIGEN.txt de la Zynq.
+           al puerto 0 (antes solo con la lectura de status, nuestro _185; Fleet Commander II). Paleta V9938: el
+           1er byte comparte el latch de datos con los puertos 1 y 3.
+  ef12ee3  vdp_command.v: w_sy_overflow; con DIY = 1, LMMM/HMMM/YMMM acaban tambien cuando el ORIGEN llega a Y = 0.
+  4410365  vdp_command.v: ff_pixel_step, el paso de pixel registrado al escribir R#46 = su arreglo de nuestra issue
+           #10; sustituye a nuestro ff_byte_mode de la V3.7.1 (mismo resultado, salvo FG4, que va como SCREEN 5).
+YA ESTABA: 6acdb4d (R#4) y el comentario de R#21.
+Ficheros identicos a los de la Zynq (MSXimus_zynq fpga/v9968, RTL de su 05cfa53) salvo vdp.v, sin el gancho de geo3d.
+Los bancos de este porte (tb_port1_latch.sv de HRA, g2cmd_check.py check_diy) y la regresion estan en la Zynq.
+================================================================================
+
+################################################################################
+[2026-11-02] V3.8.5 (candidato, SIN build): DE LA ZYNQ Z1.3.2b9/b10 SOLO LO DEL V9968 QUE SIRVE EN GOWIN.
+################################################################################
+Pedido de Albert: refrescar el 60K y el 138K con los arreglos del V9968 de la Zynq. Orden de la Zynq: bee8f7e de HRA (v0.93,
+01/11) y su parche propio de sprites en SCREEN 10/11/12 (ORIGEN.txt de MSXimus_zynq_beta, secciones del 01 y 02/11/2026).
+PORTADO (un solo fichero de RTL: vdp_color_palette.v; el resto del V9968 de esta rama ya era el de la Zynq Z1.3):
+  bee8f7e  (1) en YJK (SCREEN 10/11/12) el punto se toma con ff_display_color_delay4 y no con delay3 (la misma celda que
+               ff_y / ff_yjk_en: antes el color de paleta de SCREEN 10/11 y el del borde iban una celda adelantados);
+           (2) SCREEN 10/11 (YJK + YAE) con A = 1 y el borde: ff_display_color <= {4'd0, color[7:4]} por la paleta (los 4 bits
+               altos del byte son el numero de paleta, libro del V9958), no un color de 256;
+           (3) w_display_r/g/b_pre no aplican la conversion de 256 colores con reg_yjk_mode.
+  PROPIO (Zynq Z1.3.2b10): sprites en SCREEN 10, 11 y 12. Hasta ahora el RGB YJK tapaba al sprite (en SCREEN 12 no se veia
+           nunca) y, sobre los puntos con A = 1, salia 4 celdas antes que el fondo. El sprite se captura en una cadena de 5
+           etapas por bit (indice de color, mezcla y permiso) y se lee la 0 (como siempre) o la 4 con reg_yjk_mode; en la celda 2
+           ff_display_r/g/b16 recibe el RGB YJK y el sprite lo pisa (modos 1 y 2) o lo mezcla (modo 3, TP) en la celda 3.
+  ADAPTACION A GOWIN (unica diferencia con el fichero de la Zynq): la cadena de la Zynq es un shift register de lectura
+           dinamica que Vivado infiere como SRL16E. Aqui son 5 etapas de FF explicitas (ff_sprite_s0..s4, 11 bits) y un mux 2:1
+           de toma estatica a la salida, con el mismo estilo que la cadena ff_display_color_delay0..4 que ya hay en el fichero:
+           +44 FF netos (55 - los 11 del FF unico anterior). GowinSynthesis 1.9.12.03 sobre el modulo solo (V3.8.4 -> nuevo):
+           REG 165 -> 209, LUT 261 -> 299, ALU 125 -> 121, BSRAM 1 -> 1; ni SSRAM ni ROM16. Con el CLS al 98 % de la v3.8.4 en el 60K,
+           unos 40 FF y 40 LUT mas no son nada, pero si estorban al rutado: de ahi la campana de dados.
+  vdp_cpu_interface.v: solo el comentario de R#20, ya como en el 138K y en la Zynq (HRA f327563).
+BANCOS (los de la Zynq, tools/v9968_sim; HRA no tiene banco de la paleta), todos en WSL:
+  run_palette_yjk.sh     paleta a solas contra un modelo del libro del V9958: con el RTL de la V3.8.4, 12 fallos (A = 1 de SCREEN
+                         10/11, sprites en 10/11/12, modo 3); con el nuevo, TB_OK.
+  run_palette_yjk_ab.sh  433.211 ciclos con estimulo aleatorio en los 10 modos: identico a la b9 de la Zynq (ea53294) donde no
+                         debe cambiar nada, y CERO ciclos distintos de la b10 de la Zynq (la del SRL): el porte es el mismo
+                         comportamiento ciclo a ciclo.
+  run_sprite_yjk.sh      VDP completo (Verilator): sprites de 8x8 sobre un fondo G7 en SCREEN 8 (referencia), 10/11 y 12. Nuevo:
+                         los dos sprites visibles, en su columna, color propio (TB_OK). V3.8.4: SCREEN 12 sin sprites y SCREEN 10/11
+                         sin lineas de fondo (TB_FAIL). El volcado del frame de SCREEN 8 sale BYTE A BYTE igual con el RTL viejo y
+                         el nuevo (692 lineas): fuera de YJK no cambia nada. tb_sprite_yjk_vdp.sv va sin los puertos ext_cmd_*.
+NO PORTADO, y por que:
+  3d55af4  HMMV rapido de las filas rellenas de geo3d (vdp_command.v, vdp.v): esta rama no lleva geo3d (ni el gancho ext_cmd_* de
+           vdp.v). Va con la rama geo3d del 138K si se retoma.
+  vdp.v    hires512 (4:3 + Scale3x de la beta): es del escalador de la Zynq; el 60K/138K tienen su video720.
+  8a37b33, 4695305  geometria del escalador de la Tang de HRA (denominador, zona activa de vdp_video_out.v): cada puente HDMI tiene
+           el suyo; sin revisar contra video720, como en la Zynq.
+  5927e0f, f0f4610  lectura adelantada de VRAM y WAIT (bus_write_done): la Zynq lo estudia aparte.
+  bee8f7e  (parte de geo3d_bus.v, hold de Gowin): no hay geo3d aqui.
+ABIERTO EN LA ZYNQ (no es de esta sesion, pero afecta al V9968 que compartimos): su plan Z1.2.8 pide probar en una build aparte el
+  revertir el TR=1 en reposo de S#2 (nuestro _183) con regresion Fleet / V9968DM; y la issue #7 de HRA (LMMC de Dragon Slayer
+  Family) sigue sin respuesta. Aqui no se toca ninguno.
+ESTADO: simulado, SIN build de Gowin y SIN probar en placa (la b9/b10 de la Zynq tampoco esta probada en placa). El 138K recibe el
+  mismo fichero. Antes de llamarlo v3.8.5: una campana de dados con el gate (el cambio toca el camino sprite -> mezcla -> paleta
+  del reloj del VDP) y MiG / un demo en SCREEN 10-12 en el 60K.
+================================================================================
+################################################################################
+[2026-11-10] UPSTREAM DE HRA: bee8f7e -> 6e0a76b (v0.94 a v0.99). Lo mismo que la Zynq Z1.4.5 beta (su fpga/v9968/ORIGEN.txt
+lo cuenta entero, con los bancos y el A/B). Solo RTL, SIN build de Gowin y SIN probar en placa.
+################################################################################
+PORTADOS (script de sustituciones exactas, el mismo texto en las tres placas):
+  c71bc9d  vdp_cpu_interface.v: S#0 bit 6 = 5S AND NOT F (Dragon Quest II, logo de la portada). openMSX igual por otro camino;
+           OCM-PLD solo en sprites modo 2 (ZANAC A.I.); HRA! y nosotros en todos los modos.
+  1df063f  vdp_sprite_makeup_pixel.v: arranque y latch de la mezcla de planos en la fase 4 (antes 3) y exclusion de la colision en
+           la 4 (antes 1): CC = 1 sin CC = 0 delante ya no se ve (AshGuine III) y el plano 15 con S16 no va un pixel corrido.
+  a849a2c  vdp_vram_interface.v: command_vram_ready en la franja B = ~(cpu | screen_mode | sprite valid) (Dragon Slayer).
+NO PORTADOS: el latch de R#23 (c71bc9d), LMCM (419d1ff, 6094db2: lee SX/SY; aqui hay que casarlo con la cola CPU->R#44) y la
+  lectura adelantada de VRAM con WAIT (5927e0f, f0f4610).
+BANCOS (tools/v9968_sim de la Zynq sobre ESTE fpga/v9968): run_sprite_cc.sh (60K con DEFS=-DSIN_GEO3D) PASA: CC = 1 solo,
+  CC = 0 + CC = 1, prioridad y los 16 planos con S16 en su sitio (el RTL anterior falla el CC = 1 y el plano 15). run_slotb.sh PASA:
+  sprites y modo de pantalla no piden en la franja B en ningun modo y HMMV/LMMM acaban con los bytes exactos.
+ESTADO: antes de una version, campana de dados con el gate (tocan el camino de sprites y de la VRAM del reloj del VDP) y placa.
+================================================================================
+################################################################################
+[2026-11-10, segunda tanda] HRA!: el latch de R#23 de los sprites (c71bc9d, segunda parte) y LMCM (419d1ff, 6094db2). Lo
+mismo que la Zynq (rama feature/hra-r23-lmcm; su ORIGEN.txt lo cuenta con los bancos). Solo RTL, sin build ni placa.
+  - vdp_sprite_select_visible_planes.v / vdp_timing_control_sprite.v / vdp_sprite_makeup_pixel.v: la Y de la linea (con R#23)
+    se latchea al empezarla; un R#23 cambiado a mitad del barrido ya no mezcla dos lineas (9S falso en la portada de DQ2).
+  - vdp_command.v: LMCM lee (SX, SY) (aqui leia (DX, DY)), espera a que avancen los contadores entre pixeles, R#44 carga la
+    colour latch de S#7 y, con LMCM en marcha, no baja TR.
+BANCOS (los de la Zynq sobre ESTE fpga/v9968; el 60K con DEFS=-DSIN_GEO3D): run_lmcm.sh, run_svp_hra.sh, run_sprite_cc.sh y
+  run_slotb.sh pasan.
+================================================================================
+################################################################################
+[2026-11-18] UPSTREAM DE HRA: V9968_Cartridge 6e0a76b (v0.99) -> 1e0464d (v0.99.10). Orden de Albert: "porta v0.99.3 a
+v0.99.10 a las tres placas". Va tambien v0.99.2 y los dos commits del 11/11 (abc77d2, 9075483): los arreglos de v0.99.3 en
+adelante se apoyan en su codigo. NO va v0.99.11 (bancos de VRAM de 4 MB): ver campanas_tmp\estudio_v9968_4mb_2026-11-18.
+################################################################################
+Metodo: fusion a 3 bandas por fichero (git merge-file: base = HRA 6e0a76b, nuestro = el de la Zynq, suyo = HRA 1e0464d), 21
+conflictos en 6 ficheros resueltos a mano; el 60K y el 138K reciben el resultado de la Zynq (sus diferencias de siempre, vdp.v
+y el recorte de cuadro del SSG del 138K, por fusion a 3 bandas Zynq vieja -> Zynq nueva).
+PORTADO:
+  c31b91a (v0.99.2)  R#26/R#27 SIN latch (los valores del registro, en vivo): el fondo lee la VRAM en un instante fijo y el
+           R#27 retrasa la SALIDA 0-7 puntos (ff_bg_delay en vdp_timing_control_screen_mode.v) con la franja izquierda
+           enmascarada; los sprites leen tambien en un marco fijo (sin restar el R#27). SUSTITUYE al latch del 27/09
+           (9917548 + subfase E registrada) y a la resta del _120/_162 en el SSG: ff_screen_pos_x_sprite queda como
+           copia del contador (sigue repartiendo el abanico, _127B). run_hscroll.sh comprobaba el _162: queda OBSOLETO.
+  cec2f6f..c6ea6f2 (v0.99.3-v0.99.10): comandos (VDPCHK: 7 fallos; SRCH y LOP con la mascara de color del modo; FG4 ya no
+           habilita los comandos fuera de SCREEN 5-8 y pinta 4 bpp; con V58=1 SCREEN 7/8 dan la vuelta de Y=511 a 0; la
+           direccion de la fuente de LFMM entrelazada; LFMM cuenta caracteres; LINE acaba al pasar de Y=0; LMCM espera a que
+           la CPU lea el TR pendiente y acaba con SY; el fin de comando w_command_flush_end = flush_end && c_state_finish &&
+           !ff_start, que CONTIENE nuestro FIX ABORTO 2b), el NX/NY que la CPU escribe para el comando siguiente mientras el
+           anterior vacia la cache ya no lo pisa el fin del anterior (ff_nx/ny_cpu_written; HMMV con NY=1 pintaba 1024
+           lineas), S16 en modos 1/2 (el atributo 33 no se elige), SP3 (paleta de sprites con CC, SVNS=0 en el anillo de
+           256 lineas), SC8 con EPAL=0 + SP3, SC10-12 (borde = paleta, sprites sobre YJK con retardo propio en la paleta,
+           display_color_screen_mode_border nuevo) y el cuelgue de VDPVIEW (c6ea6f2).
+  vdp_color_palette.v = el de HRA tal cual: su arreglo de sprites en YJK sustituye al nuestro del 02/11 (Z1.3.2b10, cadena
+           SRL); en las Tang ya no hay diferencia con la Zynq.
+QUEDA NUESTRO (sobre lo de HRA):
+  - La cache de comandos dentro de vdp_command (u_cache): la cache compartida con la CPU de HRA (5927e0f/f0f4610) sigue sin
+    portar.
+  - La cola de 8 bytes CPU->R#44 (FIX BYTE PERDIDO) y TR = 1 en reposo (_183). Con TR = 1 en reposo, el arranque de LMCM
+    vuelve a bajar TR (HRA lo quito): sin eso tb_lmcm daba 7 de 7 mal.
+  - geo3d: una escritura de la CPU a UNA mitad de NX en plena fila rapida deshace YA la otra mitad (el +1 puede acarrear al
+    bit 8) y la vuelta a LINE por cambio de modo respeta lo escrito por la CPU (tb_geo_abort, escenarios 3 y 10: con lo de
+    HRA tal cual, 6 de 420 mal; asi 420 de 420).
+  - syn_maxfan de ff_screen_mode, ff_ny y ff_command.
+  - 60K: register_fill_span atado a 0 en vdp.v (sin geo3d): vdp_command.v es el mismo que en la Zynq y el 138K.
+NO PORTADO: msx_slot.v (captura del dato en /WR, es del cartucho) y hdmi_converter (del cartucho).
+Bancos (tools/v9968_sim, Zynq; 18/11): svp_hra PASS, lmcm 14/14, cmdghost 15/15, cmdcache 0 fallos, geo3d_hmmv PASS,
+  geo_abort 420/420, sprite_yjk OK, sprite_cc PASA, manbow 0 lecturas malas. 60K y 138K: lmcm, svp_hra (y cmdghost en el
+  138K) igual, y elaboran. tb_palette_yjk.sv conecta ya la entrada de borde nueva (!pix_en): pasan todos menos los casos "con
+  borde", que meten islas de borde a mitad de fila con sprites pegados: HRA retrasa a proposito un punto el permiso del
+  sprite tras el borde (lo comprobo en un SX-2 con el logo y el BASIC) y el modelo del banco no lo recoge. Sin probar en placa.
+================================================================================
+
+################################################################################
+[22/11/2026] MSXimus: escritura tras una puesta de direccion de LECTURA (Rescate Atlantida)
+################################################################################
+vdp_cpu_interface.v, ff_inc_rd: con la pre-lectura _149 (propia del MSXimus) el puntero quedaba en A+1 tras poner una
+direccion de lectura y la escritura, que pre-incrementa, caia en A+2. El original de HRA! no pre-lee y acierta; el
+V9938/TMS9918 (openMSX VDP.cc) es post-incremento. Ahora un incremento de LECTURA avanza siempre y deja noinc = 1.
+Ademas w_rdata_ok: un vram_rdata_en sin lectura pendiente no mueve la direccion. Banco: tools/v9968_sim/tb_rescate.sv.
+
+################################################################################
+[30/11/2026] UPSTREAM DE HRA: V9968_Cartridge v0.99.12 a v0.99.14 (d8850fd, 2a84acf, 37cd8fc), los mismos de la Zynq Z1.5.4
+beta. Orden de Albert: "porta tambien v0.99.12-14 al 60K y al 138K". Sigue SIN la v0.99.11 (bancos de VRAM de 4 MB).
+################################################################################
+Metodo: fusion a 3 bandas (git merge-file) con el cambio de la Zynq: base = fpga/v9968 de la Z1.5.3 (64dd20a), suyo = el de la
+Z1.5.4 (ea15c4d), nuestro = el de esta placa. vdp_cpu_interface.v sin conflictos; vdp_command.v con 1: la declaracion de
+w_font_address, que aqui sigue en 18 bits (sin v0.99.11); se quita w_lfmm_font_advance_wrap, que ya no se usa.
+PORTADO:
+  d8850fd (v0.99.12) vdp_cpu_interface.v: con IE1=1 la FH pendiente ya no la borra el VSYNC/intr_frame (se perdia la de las
+           ultimas lineas visibles); con IE1=0 si, y R#0/R#19 la siguen borrando (ZANAC EX, Space Manbow). La interrupcion
+           nueva gana al ACK del mismo ciclo (lectura de S#0/S#1, puerto #4) y S#0/S#1 devuelven F/FH en vivo.
+  2a84acf (v0.99.13) + 37cd8fc (v0.99.14) vdp_command.v: los registros al acabar un comando como el V9958 (tabla 4.7): ff_ny
+           cuenta hacia abajo y NY acaba con las lineas que faltan (0 al acabar); STOP deja las del comando cortado; LMCM
+           avanza SY/NY tambien en el ultimo byte; POINT deja el color en CLR; LRMM deja SY (reg_sy0); LFMM y LFMC dejan NY0,
+           DY0 y DX en el caracter siguiente (ff_lfmm_dx).
+QUEDA NUESTRO: todo lo de las secciones anteriores (cache interna, cola CPU->R#44, TR = 1 en reposo, pre-lectura _149, el
+  arreglo de Rescate, geo3d donde lo hay).
+Bancos (30/11, no versionados), con el RTL nuevo y el viejo de la placa:
+  - test_vdp_line_interrupt de HRA: PASS con el nuevo; el viejo falla ("frame interrupt cleared a pending line interrupt").
+  - test_vdp_command de HRA adaptado a la cache interna y sin el caso de bancos de v0.99.11: los 6 casos de estado final
+    (LMMV, LMMM, LMCM, POINT, LFMM, LFMC) PASS con el nuevo y 12 fallos con el viejo; sus 2 casos de LMCM con TR fallan igual
+    con los dos (TR = 1 en reposo, propio del MSXimus).
+  - Elaboracion del V9968 integrado (vdp + shim + glue, iverilog) y lint de Verilator: sin errores; los avisos de anchura son
+    de lineas antiguas.
+  Sin build ni placa.
 ================================================================================

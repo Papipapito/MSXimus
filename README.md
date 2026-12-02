@@ -3,18 +3,25 @@
 <h1 align="center">MSXimus</h1>
 <p align="center"><b>A complete MSX2+ on a Tang Console 60K — now with the V9968 VDP</b></p>
 <p align="center">
-  <img alt="version" src="https://img.shields.io/badge/version-v3.8.4-blue">
+  <img alt="version" src="https://img.shields.io/badge/version-v3.8.9%20beta-blue">
   <img alt="fpga" src="https://img.shields.io/badge/FPGA-Gowin%20GW5AT--60-green">
   <img alt="license" src="https://img.shields.io/badge/license-GPLv3-orange">
 </p>
 
 <p align="center">🇪🇸 <a href="README.es.md">Versión en castellano</a></p>
 
-# ⚠️ This project has moved to the V9958 edition: [MSXimus_V9958](https://github.com/Papipapito/MSXimus_V9958)
+# Two firmwares, one repository (v3.8.9 beta)
 
-**The MSXimus 60K is now developed as [MSXimus_V9958](https://github.com/Papipapito/MSXimus_V9958)**, with the classic V9958 VDP. The V9968 has been taken out of the Console 60K because the design change it went through (a 4 MB VRAM in banks) makes it unviable to fit inside the 60K without sacrificing other things.
+From v3.8.9 the Console 60K has **two firmwares built from the same source tree**, with the same fixes and the same version number as the Console 138K:
 
-This repository stays as it is, with the V9968 line as far as it got (v3.8.4). It is no longer updated, and the network update (`MXUPDATE /N` and *Install update* in the menu) now installs the V9958 edition.
+| Firmware | VDP | For |
+|---|---|---|
+| **V9968** | Takayuki Hara's (HRA!) V9968: everything the V9958 does plus its own modes, up to v0.99.14 (the 4 MB VRAM in banks of v0.99.11 does not fit in the 60K) | The V9968 demos and software, and the usual MSX2+ catalogue |
+| **V9958** | The classic V9958 of the OCM / ESE lineage | The most compatible, with room to spare in the FPGA (88 % against 98 %) |
+
+Both carry the OPL4 (MoonSound), SCC, MSX-Audio and MSX-Music, Nextor 3 and the F12 panel. You can switch between them at any time with **`MXUPDATE /N`** (or `/B` for the beta channel): MXUPDATE 1.8 lists both firmwares and proposes the one you have installed. The GitHub release carries both `.fs` files.
+
+The V9958 edition lived for a while in its own repository, [MSXimus_V9958](https://github.com/Papipapito/MSXimus_V9958); it is now this repository's V9958 firmware.
 
 <p align="center"><img src="docs/img/v9968_devcon.jpg" alt="The V9968 DEVCON demo running on the MSXimus" width="820"/></p>
 <p align="center"><i>HRA!'s official V9968 demo, running on the MSXimus.</i></p>
@@ -281,7 +288,15 @@ The Bambu Studio project, the STLs, the print settings and the assembly notes ar
 
 ## Status
 
+**v3.8.9 beta (02/12/2026): two firmwares, V9958 and V9968.** Published on the beta channel of msx.barcelona (`MXUPDATE /B`) and as a GitHub pre-release. The V9968 brings HRA!'s v0.99.2 to v0.99.14 fixes, the Rescate Atlántida and North & South fixes and the two command-register fixes asked for by HRA!'s `VDPREG.COM` test (0 failures of 610 in simulation). **Not yet tested on hardware.** The stable channel stays at the previous version until it is.
+
+### v3.8.4
+
 **v3.8.4 (16/10/2026) closes the Console 60K line.** It is the v3.8 core with the four network updates 3.8.1 to 3.8.4 (the OPL4 as the real chip: register read-back, F8 and NEW2, the wave engine's headroom, fades, envelope, panning, DAMP and pseudo-reverb, and the noise fix of *Dutch Moonsound Veterans*), validated on hardware on 16/10/2026 with the MoonSound demos and disks that had shown the defects. The 3.8.x updates are installed with `MXUPDATE /N` from msx.barcelona; since 10/11/2026 it is also the GitHub release (v3.8.4, with the Nextor 3.0 final packs). No further 60K versions are planned: the engines keep evolving in the MSXimus Z (Zynq) line, and only a serious bug would reopen this one. v3.8.0b3 was validated on hardware on 02/10/2026 (flash bridge, `MXUPDATE /N` with the certificate validated, `/R`), v3.7.6 on 30/09/2026 and v3.7.5 before it (picture from the first power-up, the sorted SD browser, a generic USB gamepad). The v3.7 base was validated with HRA!'s V9968 test suite, the DEVCON demos, Metal Gear 2, Aleste 2 and the usual MSX2+ catalogue. The V9968 tracks HRA!'s **latest published revision**; its provenance and every local patch are documented in [`fpga/v9968/ORIGEN.txt`](fpga/v9968/ORIGEN.txt).
+
+### Building each firmware
+
+`fpga/build.tcl` with the Gowin IDE 1.9.12 (`gw_sh build.tcl` from `fpga/`). The tree is kept in the **V9958** configuration: built as it is, it gives the V9958 firmware (remove the two `INS_LOC "u_vddr3/..."` lines from `constraints/msx_console60k.cst` first: they pin the V9968's DDR3 interface, which this build does not have). For the **V9968** firmware, uncomment `` `define ENABLE_V9968_VDP`` and `` `define ENABLE_VRAM_DDR3`` in `top.v` and set `USE_V9968 1` and `USE_VRAM_DDR3 1` in `build.tcl`. The V9968 fills 98 % of the chip: place and route has to be tried with several seeds until one meets timing.
 
 ## Repository layout
 
@@ -297,6 +312,13 @@ fpga/            top.v, build.tcl
 tools/           Testbenches and validation utilities
   mxupd.py       Builds the .UPD files and the update manifest
 ```
+
+## What's new in v3.8.9 beta (02/12/2026)
+
+- **Two firmwares from the same tree**, V9968 and V9958, with the same version number as the 138K (port 29h = 9). The F12 panel works in both.
+- **V9968:** HRA!'s v0.99.2 to v0.99.14 (line interrupts, command registers left as on the V9958, sprites, scroll, SCREEN 8 with EPAL = 0, SCREEN 10-12...), the write after a read-address setup goes to A+1 (Rescate Atlántida), and the two fixes asked for by `VDPREG.COM`: after LMCM, TR is no longer re-armed with the engine idle, and LFMC starts with an empty CPU queue (CLR is the ink colour).
+- **Both:** the BIOS mirrored in page 0 of subslots 0-1 to 0-3 (North & South's tape loader).
+- **MXUPDATE 1.8:** offers the two 60K firmwares and proposes the installed one; up to 8 images per board and file names of up to 31 characters (the network update of 3.8.4-V9958 could not be downloaded with `/N /R`).
 
 ## What's new in v3.8.4 (GitHub release since 10/11/2026)
 

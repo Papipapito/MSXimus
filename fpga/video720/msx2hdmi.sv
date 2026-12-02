@@ -91,7 +91,14 @@ module msx2hdmi (
     output wire        dbg_nonblack, // clk: stretch de mem_we con dato != 0
     output wire        dbg_lock_tgl, // clk: frame_tgl tal cual (~30 Hz NTSC)
     output wire        dbg_hdmi_rst, // clk_pixel: stretch del pulso hdmi_rst
-    output wire        dbg_rd_act    // clk_pixel: nivel ventana activa lectura
+    output wire        dbg_rd_act,   // clk_pixel: nivel ventana activa lectura
+    // ---- V3.1 OVERLAY del iosys (TangCore) --------------------------------
+    // El core exporta la posicion del pixel y recibe su color, igual que en
+    // nestang_top.sv. Todo esto vive en clk_pixel = su `hclk`.
+    output wire [7:0]  ovl_x,        // 0..255
+    output wire [7:0]  ovl_y,        // 0..223
+    input  wire [14:0] ovl_color,    // BGR5 que devuelve textdisp
+    input  wire        ovl_on        // 1 = tapar la imagen con el overlay
 );
 
     localparam HS_ACTIVE_LOW   = 1;  // ver polaridades en la cabecera
@@ -422,10 +429,80 @@ module msx2hdmi (
         end
     end
 
-    wire [23:0] rgb_out = dim_r ? {1'b0, rgb[23:17],
+    wire [23:0] rgb_dim = dim_r ? {1'b0, rgb[23:17],
                                    1'b0, rgb[15:9],
                                    1'b0, rgb[7:1]}
                                 : rgb;
+
+    // ========================================================================
+    // V3.1 OVERLAY (iosys_bl616 / textdisp de TangCore)
+    // ------------------------------------------------------------------------
+    // textdisp pinta una imagen de 256x224. Se mapea sobre la ventana de
+    // pantalla COMPLETA (1280x720, la del 16:9) con factores ENTEROS, sin un
+    // solo divisor:
+    //   horizontal  256 * 5 = 1280  EXACTO  -> ovl_x sube 1 cada 5 pixeles
+    //   vertical    224 * 3 =  672          -> banda cy en [24,696), 1 de cada 3
+    // Fuera de la banda vertical el overlay pinta negro, para que al encenderlo
+    // tape la pantalla ENTERA y no deje dos franjas con imagen del MSX. El
+    // overlay ignora el aspecto del menu (en 4:3 tambien ocupa los 1280 px).
+    //
+    // Los contadores van 2 CICLOS POR DELANTE de cx, igual que xx/yy con el
+    // ring: la cabecera de textdisp avisa de "2-cycle latency", asi que el
+    // color llega justo en el ciclo del pixel al que corresponde. El desfase
+    // residual es de 2 pixeles de 1280 -- invisible, y NO deriva.
+    // (La ancla es la del escalador 16:9,
+    // cx == wlast - 2, para que no dependa del aspecto.)
+    // ========================================================================
+    localparam [9:0] OVL_Y0 = 10'd24;    // 720 - 672 = 48, centrada
+    localparam [9:0] OVL_Y1 = 10'd696;
+
+    reg [2:0] ox_ph = 3'd0;
+    reg [7:0] ox_r  = 8'd0;
+    reg [1:0] oy_ph = 2'd0;
+    reg [7:0] oy_r  = 8'd0;
+    reg       oy_en = 1'b0;
+
+    wire       ovl_xrst = (cx == wlast - 12'd2);
+    wire [9:0] cy_nx    = (cy >= 10'd749) ? 10'd0 : cy + 10'd1;
+
+    always @(posedge clk_pixel) begin
+        if (ovl_xrst) begin
+            ox_ph <= 3'd0;
+            ox_r  <= 8'd0;
+            if (cy_nx == OVL_Y0) begin
+                oy_ph <= 2'd0; oy_r <= 8'd0; oy_en <= 1'b1;
+            end else if (cy_nx == OVL_Y1) begin
+                oy_en <= 1'b0;
+            end else if (oy_en) begin
+                if (oy_ph == 2'd2) begin oy_ph <= 2'd0; oy_r <= oy_r + 8'd1; end
+                else                     oy_ph <= oy_ph + 2'd1;
+            end
+        end else begin
+            if (ox_ph == 3'd4) begin ox_ph <= 3'd0; ox_r <= ox_r + 8'd1; end
+            else                     ox_ph <= ox_ph + 3'd1;
+        end
+    end
+
+    assign ovl_x = ox_r;
+    assign ovl_y = oy_r;
+
+    // oy_en registrado una vez mas: ovl_color llega 2 ciclos tarde, y la banda
+    // tiene que juzgarse con el MISMO retardo o se cuela una linea de basura
+    // en los bordes de la banda.
+    reg oy_en_d1 = 1'b0, oy_en_d2 = 1'b0;
+    always @(posedge clk_pixel) begin
+        oy_en_d1 <= oy_en;
+        oy_en_d2 <= oy_en_d1;
+    end
+
+    // BGR5 -> RGB888. COLOR_TEXT de textdisp es 15'b10000_11111_11111 y se
+    // describe como amarillo: eso solo cuadra con [14:10]=B [9:5]=G [4:0]=R.
+    wire [23:0] ovl_rgb = { ovl_color[4:0],   3'b000,     // R
+                            ovl_color[9:5],   3'b000,     // G
+                            ovl_color[14:10], 3'b000 };   // B
+
+    wire [23:0] rgb_out = ovl_on ? (oy_en_d2 ? ovl_rgb : 24'h000000)
+                                 : rgb_dim;
 
     // ========================================================================
     // Audio: divisor a 44100 Hz desde clk_pixel + cruce 2FF (como sms2hdmi)
@@ -434,7 +511,7 @@ module msx2hdmi (
     // _127I (bug #14 MSXimus): clk_audio era un registro usado como RELOJ de
     // fabric (skew sin garantias, PR1014). Ahora clock-enable de 1 ciclo a
     // 44100.000 Hz exactos (acumulador fraccional), sincrono a clk_pixel —
-    // mismo patron que msx2hdmi_v9968.sv. El SDC ya no necesita clock_audio.
+    // El SDC ya no necesita clock_audio.
     reg  [26:0] audio_acc = 27'd0;
     reg         audio_ce  = 1'b0;
 

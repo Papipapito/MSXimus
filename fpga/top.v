@@ -648,6 +648,11 @@ end
     // V3.7b: diagnostico del arranque de la DDR3 (puertos 2Ah-2Ch, ver ver_req_r)
     wire [6:0] vddr_att;                       // intentos de calibracion fallidos
     wire [7:0] vddr_calib10, vddr_boot100;     // duracion del intento bueno (10 ms) / arranque (100 ms)
+`ifndef ENABLE_V9968_VDP
+    // Firmware V9958: sin VRAM en la DDR3 no hay a quien esperar (en el build V9968 los conduce su bloque).
+    assign vddr_ready_por = 1'b1;
+    assign vddr_att = 7'd0; assign vddr_calib10 = 8'd0; assign vddr_boot100 = 8'd0;
+`endif
 
     //startup logic
     reg reset1_n_ff;
@@ -1075,7 +1080,10 @@ assign keyboard_addr = ppi_port_c[3:0];
     // 3.8.3 = 14/10/2026: el motor wave del OPL4 como el chip: margen de 24 canales (-15 dB por canal y 19 bits; antes
     //         recortaba y envolvia), TL con LD=0 bien, envolvente (OCT+RC, pasos, ataque), pan a -3 dB/paso y silencio
     //         por debajo de -60 dB; el wave entra x2 (-3 dB por canal frente a la 3.8.2).
-    localparam [7:0] FPGA_PATCH   = 8'd4;
+    // 3.8.9 = 01/12/2026: el numero de la 138K, con los mismos arreglos. Firmware V9968: HRA! v0.99.2-v0.99.14,
+    //         Rescate Atlantida, espejo de la BIOS en la pagina 0 (North & South) y los dos arreglos de VDPREG de HRA!
+    //         (TR tras LMCM y LFMC). La 3.8.5-3.8.8 no salieron en el 60K.
+    localparam [7:0] FPGA_PATCH   = 8'd9;
     wire ver_req_r = (bus_iorq_n == 1'b0 && bus_m1_n == 1'b1 && bus_rd_n == 1'b0 && bus_addr[7:0] == 8'h2F);
     // 2Fh y 29h en UN solo termino del mux de cpu_din (un escalon mas en esa cadena costo -0,1 ns en el 60K): las dos
     // constantes se eligen por bus_addr[2] (2Fh = ...1111, 29h = ...1001) y la sintesis las pliega por bit.
@@ -1579,10 +1587,14 @@ assign keyboard_addr = ppi_port_c[3:0];
     // incluso en turbo (T=186ns). Seguro por diseno: el glue lo gatea al
     // ciclo I/O del VDP y lleva timeout fail-open (~12us); el stall ya no
     // puede matar de hambre al refresco de la SDRAM (autonomo desde _175).
+`ifdef ENABLE_V9968_VDP
     wire v68_wait86_n;
     reg [1:0] v68_wait_s = 2'b11;
     always @(posedge clk_54m) v68_wait_s <= {v68_wait_s[0], v68_wait86_n};
     wire vdp_wait54_n = v68_wait_s[1];
+`else
+    wire vdp_wait54_n = 1'b1;    // el V9958 clasico no mete WAIT al Z80
+`endif
     // V3.6: DMA de la SD (sd_dma.sv). frz = CPU congelada con el bus en reposo:
     // el puerto de RAM de la CPU pasa a la DMA por el camino del streamer de la
     // flash (stream_*, mas abajo). Se declaran aqui porque el T80 y el mux de
@@ -1802,7 +1814,9 @@ assign keyboard_addr = ppi_port_c[3:0];
     reg bios_req;
     wire [7:0] bios_dout;
     always @ (posedge clk_54m) begin
-        bios_req <= ( bus_mreq_n == 0 && bus_rd_n == 0 && pri_slot_num[0] == 1 && exp_slot0_num[0] == 1) ? 1 : 0;
+        // 23/11/2026 (North & South; como la Zynq Z1.4.26): la pagina 0 de los subslots 0-1, 0-2 y 0-3 (vacia, leia FFh) es un espejo de la BIOS.
+        // Su cargador de cinta prueba los subslots con ENASLT, deja la pagina 0 del slot 0 en 0-3, restaura solo el A8h y hace EI: con FFh en 0038h, bucle de RST 38h.
+        bios_req <= ( bus_mreq_n == 0 && bus_rd_n == 0 && pri_slot_num[0] == 1 && (exp_slot0_num[0] == 1 || page_num[0] == 1)) ? 1 : 0;
     end
 
     //subrom
@@ -1998,73 +2012,7 @@ assign keyboard_addr = ppi_port_c[3:0];
     assign vdp_csw_n = (vdp_io_hit == 1 && bus_iorq_n == 0 && bus_m1_n == 1 && bus_wr_n == 0)? 0:1; // VDP write
     assign vdp_csr_n = (vdp_io_hit == 1 && bus_iorq_n == 0 && bus_m1_n == 1 && bus_rd_n == 0)? 0:1; // VDP read
 
-`ifndef ENABLE_V9968_VDP
-    v9958_top vdp4 (
-        .clk (clk_27m),
-        .clk_135 (clk_135),           // legado (sin uso con VIDEO720)
-        .clk_135_lock (clock_locked), // mismo PLL -> mismo lock (antes: lock del CLK_135 propio)
-`ifdef VIDEO720
-        .clk_hdmi  (clk_hdmi),        // v3.0: pixel 720p 74.25 (pll_74, cascada monitorcore)
-        .clk_hdmi5 (clk_hdmi5),       // v3.0: TMDS x5 371.25
-        .dbg_bridge(dbg_bridge_w),    // v3.1: diagnostico del puente -> PMOD0
-`endif
-        .dbg_video (dbg_video_w),     // sondas de video del bring-up
-        .s1 (0),
-        .clk_50 (0),
-        .clk_125 (0),
-
-    `ifdef ENABLE_V9958
-        .reset_n (bus_reset_n ),
-    `else
-        .reset_n (0),
-    `endif
-        .mode    (bus_addr[1:0]),
-        .csw_n   (vdp_csw_n),
-        .csr_n   (vdp_csr_n),
-
-        .int_n   (vdp_int),
-        .gromclk (),
-        .cpuclk  (),
-        .cdi     (vdp_dout),
-        .cdo     (cpu_dout),
-
-        .audio_sample   (audio_sample),
-        .audio_sample_r (audio_sample_r),
-        .aspect_16_9    (config_enable_16_9),
-
-        .adc_clk  (),
-        .adc_cs   (),
-        .adc_mosi (),
-        .adc_miso (0),
-
-    `ifdef ENABLE_CONFIG
-        .maxspr_n    (~config_enable_8sprites),  // Sprite Limit 8/linea (menu, config2[6]); 1 = limite clasico 4
-    `else
-        .maxspr_n    (1),
-    `endif
-    `ifdef ENABLE_SCAN_LINES
-        .scanlin_n   (~config_enable_scanlines),
-    `else
-        .scanlin_n   (1),
-    `endif
-        .gromclk_ena_n (1),
-        .cpuclk_ena_n  (1),
-
-        .WeVdp_n(WeVdp_n),
-        .VdpAdr(VdpAdr),
-        .VrmDbi(VrmDbi2),
-        .VrmDbo(VrmDbo),
-
-        .VideoDHClk(VideoDHClk),
-        .VideoDLClk(VideoDLClk),
-
-        .tmds_clk_p    (clk_p),
-        .tmds_clk_n    (clk_n),
-        .tmds_data_p   (data_p),
-        .tmds_data_n   (data_n)
-    );
-
-`else  // ==================== ENABLE_V9968_VDP ====================
+`ifdef ENABLE_V9968_VDP  // ==================== ENABLE_V9968_VDP ====================
     // F1 V9968: el VDP de HRA! (fpga/v9968, parche tag+eco) sustituye al
     // v9958_top ENTERO. VRAM en la SDRAM compartida via shim (contrato 8
     // ciclos) + bridge CDC al puerto wv2 de memory.v. Video: puente 800px
@@ -2156,7 +2104,7 @@ assign keyboard_addr = ppi_port_c[3:0];
     wire        v68bk2_req, v68bk2_done_t;
     wire [21:0] v68bk2_addr;
     wire [15:0] v68bk2_rword;
-    v9968_vram_shim #(.VRAM_BASE(22'h280000)) u_v68shim (
+    v9968_vram_shim #(.VRAM_BASE(22'h280000), .SPC(1)) u_v68shim (     // SPC = 1: cache de sprites (Space Manbow). Cabe desde que el ring de msx2hdmi_v9968 va en tres trozos (36 -> 22 BSRAM, 11/11/2026)
         .clk_vdp(clk_86), .rst_n(rst86_n),
         .vram_address(v68_vram_address), .vram_write(v68_vram_write),
         .vram_valid(v68_vram_valid), .vram_wdata(v68_vram_wdata),
@@ -2297,6 +2245,10 @@ assign keyboard_addr = ppi_port_c[3:0];
     always @(posedge clk_86) ce86 <= ~ce86;
 
     wire [15:0] amp_hdmi;   // _133: vumetro del lado HDMI (ver dbg_uart)
+`endif // ENABLE_V9968_VDP (VDP y VRAM)
+
+    // El iosys (panel F12 del BL616) es de los DOS firmwares: el V9968 y el V9958 pintan su overlay en el puente
+    // de video y el MSX se congela con iosys_frz. Antes solo existia en el build V9968.
 
     // ========================================================================
     // V3.1 PELDANO 1 -- iosys de TangCore (nand2mario), enlace UART con el BL616
@@ -2511,6 +2463,78 @@ wire [11:0] usb_joy_snes;
     assign iosys_ovl_color = 15'd0;
     assign iosys_uart_tx   = 1'b1;
 `endif
+`ifndef ENABLE_V9968_VDP
+    // Firmware V9958 (01/12/2026, de la linea MSXimus_60k_V9958): el VDP clasico de tn_vdp, con el overlay del
+    // panel F12 en su puente msx2hdmi.
+    v9958_top vdp4 (
+        .clk (clk_27m),
+        .clk_135 (clk_135),           // legado (sin uso con VIDEO720)
+        .clk_135_lock (clock_locked), // mismo PLL -> mismo lock (antes: lock del CLK_135 propio)
+`ifdef VIDEO720
+        .clk_hdmi  (clk_hdmi),        // v3.0: pixel 720p 74.25 (pll_74, cascada monitorcore)
+        .clk_hdmi5 (clk_hdmi5),       // v3.0: TMDS x5 371.25
+        .dbg_bridge(dbg_bridge_w),    // v3.1: diagnostico del puente -> PMOD0
+        .ovl_x     (iosys_ovl_x),     // panel F12 (iosys_bl616), todo en clk_hdmi
+        .ovl_y     (iosys_ovl_y),
+        .ovl_color (iosys_ovl_color),
+        .ovl_on    (iosys_ovl_on),
+`endif
+        .dbg_video (dbg_video_w),     // sondas de video del bring-up
+        .s1 (0),
+        .clk_50 (0),
+        .clk_125 (0),
+
+    `ifdef ENABLE_V9958
+        .reset_n (bus_reset_n ),
+    `else
+        .reset_n (0),
+    `endif
+        .mode    (bus_addr[1:0]),
+        .csw_n   (vdp_csw_n),
+        .csr_n   (vdp_csr_n),
+
+        .int_n   (vdp_int),
+        .gromclk (),
+        .cpuclk  (),
+        .cdi     (vdp_dout),
+        .cdo     (cpu_dout),
+
+        .audio_sample   (audio_sample),
+        .audio_sample_r (audio_sample_r),
+        .aspect_16_9    (config_enable_16_9),
+
+        .adc_clk  (),
+        .adc_cs   (),
+        .adc_mosi (),
+        .adc_miso (0),
+
+    `ifdef ENABLE_CONFIG
+        .maxspr_n    (~config_enable_8sprites),  // Sprite Limit 8/linea (menu, config2[6]); 1 = limite clasico 4
+    `else
+        .maxspr_n    (1),
+    `endif
+    `ifdef ENABLE_SCAN_LINES
+        .scanlin_n   (~config_enable_scanlines),
+    `else
+        .scanlin_n   (1),
+    `endif
+        .gromclk_ena_n (1),
+        .cpuclk_ena_n  (1),
+
+        .WeVdp_n(WeVdp_n),
+        .VdpAdr(VdpAdr),
+        .VrmDbi(VrmDbi2),
+        .VrmDbo(VrmDbo),
+
+        .VideoDHClk(VideoDHClk),
+        .VideoDLClk(VideoDLClk),
+
+        .tmds_clk_p    (clk_p),
+        .tmds_clk_n    (clk_n),
+        .tmds_data_p   (data_p),
+        .tmds_data_n   (data_n)
+    );
+`else  // ==================== ENABLE_V9968_VDP (puente de video) ====================
 
     msx2hdmi_v9968 u_msx2hdmi68 (
         .clk          (clk_86),

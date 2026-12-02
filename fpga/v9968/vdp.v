@@ -145,6 +145,7 @@ module vdp (
 	wire		[31:0]	w_screen_mode_vram_rdata;
 	wire		[7:0]	w_screen_mode_display_color;
 	wire				w_screen_mode_display_color_en;
+	wire				w_screen_mode_display_color_border;
 	wire		[9:0]	w_screen_mode;
 
 	wire		[17:0]	w_sprite_vram_address;
@@ -354,6 +355,7 @@ module vdp (
 		.screen_mode_vram_rdata						( w_screen_mode_vram_rdata					),
 		.screen_mode_display_color					( w_screen_mode_display_color				),
 		.screen_mode_display_color_en				( w_screen_mode_display_color_en			),
+		.screen_mode_display_color_border			( w_screen_mode_display_color_border		),
 		.screen_mode								( w_screen_mode								),
 		.sprite_vram_address						( w_sprite_vram_address						),
 		.sprite_vram_valid							( w_sprite_vram_valid						),
@@ -420,6 +422,7 @@ module vdp (
 		.register_write								( w_register_write							),
 		.register_num								( w_register_num							),
 		.register_data								( w_register_data							),
+		.register_fill_span							( 1'b0										),	//	sin geo3d en el 60K: el atajo HMMV de geo3d se va en la sintesis
 		.clear_border_detect						( w_clear_border_detect						),
 		.read_color									( w_read_color								),
 		.status_command_execute						( w_status_command_execute					),
@@ -431,6 +434,7 @@ module vdp (
 		.vram_interleave							( w_vram_interleave							),
 		.reg_text_back_color						( reg_text_back_color						),
 		.reg_command_enable							( reg_command_enable						),
+		.reg_yjk_mode								( reg_yjk_mode								),
 		.reg_command_high_speed_mode				( reg_command_high_speed_mode				),
 		.reg_ext_command_mode						( reg_ext_command_mode						),
 		.reg_vram256k_mode							( reg_vram256k_mode							),
@@ -498,6 +502,7 @@ module vdp (
 		.palette_b									( w_palette_b								),
 		.display_color_screen_mode					( w_screen_mode_display_color				),
 		.display_color_screen_mode_en				( w_screen_mode_display_color_en			),
+		.display_color_screen_mode_border			( w_screen_mode_display_color_border		),
 		.display_color_sprite						( w_sprite_display_color					),
 		.display_color_sprite_transparent			( w_sprite_display_color_transparent		),
 		.display_color_sprite_en					( w_sprite_display_color_en					),

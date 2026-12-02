@@ -70,6 +70,7 @@ module vdp_command (
 	input				register_write,
 	input		[5:0]	register_num,
 	input		[7:0]	register_data,
+	input				register_fill_span,
 	input				clear_border_detect,
 	input				read_color,
 	output				status_command_execute,			//	S#2 bit0
@@ -79,6 +80,7 @@ module vdp_command (
 	output		[8:0]	status_border_position,			//	S#8, S#9
 	//	Screen mode
 	input		[9:0]	screen_mode,
+	input				reg_yjk_mode,
 	input				vram_interleave,
 	input		[7:0]	reg_text_back_color,
 	input				reg_command_enable,
@@ -158,9 +160,7 @@ module vdp_command (
 	reg			[7:0]	ff_source;
 	wire		[7:0]	w_destination;
 	wire		[7:0]	w_lop_pixel;
-	//	_125b (MSXimus): maxfan ADEMAS de los clones de HRA — la familia
-	//	ff_screen_mode -> next_state/cache_vram_address fue la ultima migaja
-	//	de la campana de timing.
+	//	_125b (MSXimus): maxfan ADEMAS de los clones de HRA.
 	reg			[9:0]	ff_screen_mode;				/* synthesis syn_preserve = 1 syn_maxfan = 8 */
 	reg			[9:0]	ff_screen_mode_clone;		/* synthesis syn_preserve = 1 syn_maxfan = 8 */
 
@@ -179,7 +179,7 @@ module vdp_command (
 	reg			[8:0]	ff_dx;
 	reg			[10:0]	ff_dy;
 	reg			[10:0]	ff_nx;
-	reg			[10:0]	ff_ny;						/* synthesis syn_maxfan = 8 */	//	_127C: espejo _124d RETIRADO (el th9958 redistribuyo el cono y las replicas del espejo eran el violador #1); maxfan directo
+	reg			[10:0]	ff_ny;						/* synthesis syn_maxfan = 8 */	//	_127C (MSXimus)
 	reg			[15:0]	reg_vx;
 	reg			[15:0]	reg_vy;
 	reg			[8:0]	reg_wsx;
@@ -187,7 +187,8 @@ module vdp_command (
 	reg			[8:0]	reg_wex;
 	reg			[10:0]	reg_wey;
 	wire		[10:0]	w_nx;
-	wire		[11:0]	w_ny;
+	wire		[10:0]	w_ny_mask;
+	wire		[10:0]	w_ny_dec;
 	wire				w_nx_end;
 	wire				w_ny_end;
 	reg			[11:0]	ff_nyb;
@@ -203,32 +204,50 @@ module vdp_command (
 	reg					ff_xhr;
 	reg					ff_fg4;
 	reg			[3:0]	ff_logical_opration;
-	//	_125b/_126 (MSXimus): ff_command abanica al case gigante del motor;
-	//	syn_maxfan=4 replica el registro (5 dados de la _126 violando a 8).
-	reg			[3:0]	ff_command /* synthesis syn_maxfan = 4 */;
+	reg			[3:0]	ff_command /* synthesis syn_maxfan = 4 */;	//	_125b/_126 (MSXimus)
+	reg			[2:0]	ff_pixel_step;
 	reg					ff_start;
+	reg					ff_geo_hmmv;
 
 	reg			[17:0]	ff_cache_vram_address;
 	reg					ff_cache_vram_valid;
-	wire				w_cache_vram_ready;
 	reg					ff_cache_vram_write;
 	reg			[7:0]	ff_cache_vram_wdata;
+	reg					ff_cache_flush_start;
+	wire				w_cache_vram_ready;
 	wire		[7:0]	w_cache_vram_rdata;
 	wire				w_cache_vram_rdata_en;
-	reg					ff_cache_flush_start;
 	wire				w_cache_flush_end;
+	wire				w_command_flush_end;
+	reg			[1:0]	ff_nx_cpu_written;		//	[0]: R#40, [1]: R#41 written after ff_start
+	reg			[1:0]	ff_ny_cpu_written;		//	[0]: R#42, [1]: R#43 written after ff_start
+	wire		[10:0]	w_nx_write_back;
+	wire		[10:0]	w_ny_write_back;
+	wire		[10:0]	w_nx_end_value;
+	wire		[10:0]	w_ny_end_value;
+	wire		[10:0]	w_nx_line;
+	wire		[10:0]	w_ny_line;
+	wire				w_geo_r46_write;
 	wire				w_effective_mode;
 	wire		[1:0]	w_bpp;					//	c_bpp_Xbit
 	wire				w_512pixel;
 	reg					ff_512pixel;
 	wire		[17:0]	w_address_s_pre;
 	wire		[17:0]	w_address_d_pre;
+	wire		[17:0]	w_address_s_lim;
+	wire		[17:0]	w_address_d_lim;
 	wire		[17:0]	w_address_s;
 	wire		[17:0]	w_address_d;
+	wire		[7:0]	w_color_mask;
+	wire		[17:0]	w_font_address;
+	wire		[11:0]	w_lfmm_font_advance;
+	wire				w_lfmm_y_end;
+	reg			[8:0]	ff_lfmm_dx;
+	reg			[12:0]	reg_sy0;
 	wire		[12:0]	w_next_nyb;
+	wire		[11:0]	w_nyb_shift;
+	wire		[11:0]	w_nyb_mask;
 	wire		[9:0]	w_next;
-	reg			[2:0]	ff_pixel_step;				//	30/09: paso de pixel registrado al escribir R#46 (upstream HRA 4410365)
-	wire				w_sy_overflow;				//	30/09: el origen llega a Y = 0 con DIY = 1 (upstream HRA ef12ee3)
 	wire		[11:0]	w_next_sx;
 	wire		[13:0]	w_next_sy;
 	wire		[9:0]	w_next_dx;
@@ -237,16 +256,13 @@ module vdp_command (
 	reg					ff_border_detect_request;
 	reg					ff_border_detect;
 	reg					ff_read_color;
-	wire				w_sx_active;
-	wire				w_dx_active;
-	wire				w_sy_active;
-	wire				w_dy_active;
 	reg					ff_sx_active;
 	reg					ff_dx_active;
 	reg					ff_sy_active;
 	reg					ff_dy_active;
 	wire				w_sx_overflow;
 	wire				w_dx_overflow;
+	wire				w_sy_overflow;
 	wire				w_dy_overflow;
 	reg			[2:0]	ff_bit_count;
 	reg			[7:0]	ff_fore_color;
@@ -303,6 +319,9 @@ module vdp_command (
 	reg			[7:0]	ff_wait_counter;
 	reg			[5:0]	ff_wait_count;
 	reg					ff_command_end;
+	wire				w_geo_screen8;
+	wire				w_geo_hmmv_start;
+	wire				w_geo_hmmv_fallback;
 
 	// --------------------------------------------------------------------
 	//	Mode select
@@ -312,36 +331,36 @@ module vdp_command (
 		ff_screen_mode_clone	<= screen_mode;
 	end
 
-	assign w_effective_mode		= reg_command_enable || ff_fg4 || (ff_screen_mode[c_g4] || ff_screen_mode[c_g5] || ff_screen_mode[c_g6] || ff_screen_mode[c_g7]);
-	assign w_bpp				= (ff_screen_mode[c_g6] || ff_screen_mode[c_g4]) ? c_bpp_4bit:
+	//	As on the V9958, commands outside SCREEN 5-8 run only with R#25 CMD=1 (FG4 does not enable them).
+	assign w_effective_mode		= reg_command_enable || (ff_screen_mode[c_g4] || ff_screen_mode[c_g5] || ff_screen_mode[c_g6] || ff_screen_mode[c_g7]);
+	assign w_bpp				= (ff_fg4 || ff_screen_mode[c_g6] || ff_screen_mode[c_g4]) ? c_bpp_4bit:
 	            				  (ff_screen_mode[c_g5]) ? c_bpp_2bit: c_bpp_8bit;
-	//	Paso de pixel de los comandos. Los rapidos (HMMV/HMMM/YMMM/HMMC, R#46[7:6] == 11) avanzan un BYTE por paso:
-	//	2 pixeles en SCREEN 5/7 y con FG4, 4 en SCREEN 6, 1 en SCREEN 8 y en los modos no bitmap (SCREEN 2 con R#25
-	//	CMD = 1, que w_address_*_pre direcciona como SCREEN 8). El resto de comandos, 1. 27/09: lo arreglamos aqui con
-	//	ff_byte_mode (el RTL de HRA copiaba un byte si y otro no en SCREEN 2; nuestra issue #10). 30/09: se adopta su
-	//	arreglo (4410365): el paso se REGISTRA al escribir R#46 (ff_pixel_step, abajo), con FG4 como SCREEN 5, y la
-	//	decision de modo sale del camino w_next -> w_next_sx -> ff_xsel, el peor de su PnR y de los nuestros.
+	assign w_color_mask			= (w_bpp == c_bpp_4bit) ? 8'h0F:
+	            				  (w_bpp == c_bpp_2bit) ? 8'h03: 8'hFF;
 	assign w_next				= { 7'd0, ff_pixel_step };
-	assign w_512pixel			= (ff_screen_mode_clone[c_g5] || ff_screen_mode_clone[c_g6]);
+	assign w_512pixel			= !ff_fg4 && (ff_screen_mode_clone[c_g5] || ff_screen_mode_clone[c_g6]);
+	// G7 also covers the YJK modes; only SCREEN 8 uses the optimization.
+	assign w_geo_screen8		= ff_screen_mode[c_g7] && !reg_yjk_mode;
+	assign w_geo_hmmv_start		= register_write && register_num == 6'd46 &&
+								  register_fill_span && register_data == { c_line, c_imp } &&
+								  w_geo_screen8 && !reg_dx[8] && !ff_fg4 &&
+								  !ff_maj && !ff_dix && !ff_diy && w_ny_line == 11'd0;
+	assign w_geo_hmmv_fallback	= ff_geo_hmmv && !w_geo_screen8 &&
+								  ff_state == c_state_hmmv && !ff_cache_vram_valid;
+
+	assign vram_access_mask		= ff_mxc;
 
 	always @( posedge clk ) begin
 		if( !reset_n ) begin
-			ff_pixel_step	<= 3'd1;
+			ff_geo_hmmv <= 1'b0;
 		end
-		else if( register_write && (register_num == 6'd46) ) begin
-			if( register_data[7:6] != 2'b11 || !(ff_screen_mode_clone[c_g4] || ff_screen_mode_clone[c_g5] || ff_screen_mode_clone[c_g6] || ff_fg4) ) begin
-				ff_pixel_step	<= 3'd1;
-			end
-			else if( ff_screen_mode_clone[c_g5] ) begin
-				ff_pixel_step	<= 3'd4;
-			end
-			else begin
-				ff_pixel_step	<= 3'd2;
-			end
+		else if( register_write && register_num == 6'd46 ) begin
+			ff_geo_hmmv <= w_geo_hmmv_start;
+		end
+		else if( w_geo_hmmv_fallback || w_command_flush_end ) begin
+			ff_geo_hmmv <= 1'b0;
 		end
 	end
-
-	assign vram_access_mask		= ff_mxc;
 
 	// --------------------------------------------------------------------
 	//	Address
@@ -350,15 +369,25 @@ module vdp_command (
 	assign w_address_s_pre		= (ff_screen_mode_clone[c_g4] || ff_fg4) ? { w_sy[18:8], ff_sx[15: 9] }:	// SCREEN5, 128byte/line, 2pixel/byte, 256line * 8page
 	                  			  (ff_screen_mode_clone[c_g5]          ) ? { w_sy[18:8], ff_sx[16:10] }:	// SCREEN6, 128byte/line, 4pixel/byte, 256line * 8page
 	                  			  (ff_screen_mode_clone[c_g6]          ) ? { w_sy[17:8], ff_sx[16: 9] }:	// SCREEN7, 256byte/line, 2pixel/byte, 256line * 4page
-	                  			                                     { w_sy[17:8], ff_sx[15: 8] };	// SCREEN8, 256byte/line, 1pixel/byte, 256line * 4page
+	                  			                           	               { w_sy[17:8], ff_sx[15: 8] };	// SCREEN8, 256byte/line, 1pixel/byte, 256line * 4page
 
 	assign w_address_d_pre		= (ff_screen_mode_clone[c_g4] || ff_fg4) ? { ff_dy[10:0], ff_dx[ 7: 1] }:	// SCREEN5, 128byte/line, 2pixel/byte, 256line * 8page
 	                  			  (ff_screen_mode_clone[c_g5]          ) ? { ff_dy[10:0], ff_dx[ 8: 2] }:	// SCREEN6, 128byte/line, 4pixel/byte, 256line * 8page
 	                  			  (ff_screen_mode_clone[c_g6]          ) ? { ff_dy[ 9:0], ff_dx[ 8: 1] }:	// SCREEN7, 256byte/line, 2pixel/byte, 256line * 4page
-	                  			                                     { ff_dy[ 9:0], ff_dx[ 7: 0] };	// SCREEN8, 256byte/line, 1pixel/byte, 256line * 4page
+	                  			                                           { ff_dy[ 9:0], ff_dx[ 7: 0] };	// SCREEN8, 256byte/line, 1pixel/byte, 256line * 4page
 
-	assign w_address_s			= vram_interleave ? { w_address_s_pre[17], w_address_s_pre[0], w_address_s_pre[16:1] }: w_address_s_pre;
-	assign w_address_d			= vram_interleave ? { w_address_d_pre[17], w_address_d_pre[0], w_address_d_pre[16:1] }: w_address_d_pre;
+	//	With 128KB of VRAM (V58=1) SCREEN 7/8 wrap from Y=511 to Y=0 as on the V9958.
+	assign w_address_s_lim		= { w_address_s_pre[17] & reg_vram256k_mode, w_address_s_pre[16:0] };
+	assign w_address_d_lim		= { w_address_d_pre[17] & reg_vram256k_mode, w_address_d_pre[16:0] };
+	assign w_address_s			= vram_interleave ? { w_address_s_lim[17], w_address_s_lim[0], w_address_s_lim[16:1] }: w_address_s_lim;
+	assign w_address_d			= vram_interleave ? { w_address_d_lim[17], w_address_d_lim[0], w_address_d_lim[16:1] }: w_address_d_lim;
+	//	The font address is a CPU-view address, so it is interleaved in the same way as the CPU access
+	assign w_font_address		= vram_interleave ? { ff_font_address[17], ff_font_address[0], ff_font_address[16:1] }: ff_font_address;
+	assign w_lfmm_y_end			= w_ny_end || w_dy_overflow;
+	//	ff_ny holds the rows left in the character, including the current one (0 = 1024/2048 rows).
+	assign w_lfmm_font_advance	= reg_vram256k_mode ?
+								  (ff_ny == 11'd0 ? 12'd2048 : {1'b0, ff_ny}) :
+								  (ff_ny[9:0] == 10'd0 ? 12'd1024 : {2'b0, ff_ny[9:0]});
 
 	// --------------------------------------------------------------------
 	//	Command complete interrupt
@@ -418,8 +447,14 @@ module vdp_command (
 		else if( ff_cache_vram_valid ) begin
 			//	hold
 		end
-		else if( ff_count_valid && ff_bit_count == 3'd0 ) begin
-			ff_font_address	<= ff_font_address + 18'd1;
+		else if( ff_count_valid && ff_command == c_lfmm && (ff_bit_count == 3'd0 || w_dx_overflow) ) begin
+			// Skip the invisible font rows when an LFMM character reaches Y=0.
+			if( ff_command == c_lfmm && w_dy_overflow && !w_ny_end ) begin
+				ff_font_address <= ff_font_address + { 6'd0, w_lfmm_font_advance };
+			end
+			else begin
+				ff_font_address	<= ff_font_address + 18'd1;
+			end
 		end
 	end
 
@@ -482,6 +517,10 @@ module vdp_command (
 		else if( register_write && register_num == 6'd35 ) begin
 			ff_sy[20:16]	<= register_data[4:0];
 		end
+		else if( w_command_flush_end && ff_command == c_lrmm ) begin
+			//	LRMM leaves SY as it was set, like SX.
+			ff_sy	<= { reg_sy0, 8'd0 };
+		end
 		else if( ff_start ) begin
 			if( ff_command == c_lrmm ) begin
 				if( ff_xhr ) begin
@@ -529,14 +568,35 @@ module vdp_command (
 		end
 	end
 
+	//	SY at the start of LRMM; bytes the CPU writes during the command are taken as the new SY.
+	always @( posedge clk ) begin
+		if( !reset_n ) begin
+			reg_sy0	<= 13'd0;
+		end
+		else if( register_write && register_num == 6'd34 ) begin
+			reg_sy0[7:0]	<= register_data;
+		end
+		else if( register_write && register_num == 6'd35 ) begin
+			reg_sy0[12:8]	<= register_data[4:0];
+		end
+		else if( ff_start ) begin
+			reg_sy0	<= ff_sy[20:8];
+		end
+	end
+
+	// ------------------------------------------------------------------------
+	//	LRMMコマンドにおける、参照座標の Y方向走査
+	//
 	always @( posedge clk ) begin
 		if( !reset_n ) begin
 			ff_sx2 <= 20'd0;
 			ff_sy2 <= 21'd0;
 		end
 		else if( ff_start ) begin
+			//	コマンド実行開始時
 			ff_sx2	<= { reg_sx, 8'd0 };
-			if( ff_command == c_lfmm ) begin
+			if( ff_command == c_lfmm || ff_command == c_lfmc ) begin
+				//	DY0, to which LFMM/LFMC return DY
 				ff_sy2	<= { 2'd0, ff_dy, 8'd0 };
 			end
 			else if( ff_command == c_lrmm && ff_xhr ) begin
@@ -546,7 +606,7 @@ module vdp_command (
 				ff_sy2	<= ff_sy;
 			end
 		end
-		else if( !ff_command_execute || ff_cache_vram_valid || ff_command == c_lfmm ) begin
+		else if( !ff_command_execute || ff_cache_vram_valid || ff_command == c_lfmm || ff_command == c_lfmc ) begin
 			//	hold
 		end
 		else if( ff_count_valid ) begin
@@ -579,13 +639,29 @@ module vdp_command (
 		else if( register_write && register_num == 6'd37 ) begin
 			reg_dx[8]	<= register_data[0];
 		end
-		else if( ff_command == c_lfmm ) begin
-			if( ff_count_valid && ff_bit_count == 3'd0 && w_ny_end ) begin
-				reg_dx	<= w_next_dx[8:0];
-			end
-			else begin
-				//	hold
-			end
+		else if( ff_command == c_lfmm && ff_command_execute && !ff_cache_vram_valid &&
+				 ff_count_valid && ff_bit_count == 3'd0 && w_lfmm_y_end ) begin
+			//	LFMM leaves DX at the next character, so a string can be drawn one character at a time.
+			reg_dx	<= w_next_dx[8:0];
+		end
+		else if( ff_command == c_lfmc && ff_command_execute && !ff_cache_vram_valid &&
+				 ff_count_valid && w_nx_end && w_lfmm_y_end ) begin
+			//	LFMC too: DX0 +/- NX after the last row (a character cut at the X edge does not advance).
+			reg_dx	<= w_next_dx[8:0];
+		end
+	end
+
+	//	X of the character LFMM is drawing (a CPU write to DX does not move the running command).
+	always @( posedge clk ) begin
+		if( !reset_n ) begin
+			ff_lfmm_dx	<= 9'd0;
+		end
+		else if( ff_start ) begin
+			ff_lfmm_dx	<= reg_dx;
+		end
+		else if( ff_command == c_lfmm && ff_command_execute && !ff_cache_vram_valid &&
+				 ff_count_valid && ff_bit_count == 3'd0 && w_lfmm_y_end ) begin
+			ff_lfmm_dx	<= w_next_dx[8:0];
 		end
 	end
 
@@ -615,8 +691,8 @@ module vdp_command (
 				end
 			end
 			else if( ff_command == c_lfmm ) begin
-				if( (ff_bit_count == 3'd0 && !w_ny_end) || w_dx_overflow ) begin
-					ff_dx <= reg_dx;
+				if( (ff_bit_count == 3'd0 && !w_lfmm_y_end) || w_dx_overflow ) begin
+					ff_dx <= ff_lfmm_dx;
 					ff_bit_count <= 3'd7;
 				end
 				else begin
@@ -654,6 +730,9 @@ module vdp_command (
 				ff_dy[10:8]	<= { 1'b0, register_data[1:0] };
 			end
 		end
+		else if( ff_geo_hmmv ) begin
+			// A one-row HMMV must leave DY as the original horizontal LINE did.
+		end
 		else if( !ff_command_execute || ff_cache_vram_valid ) begin
 			//	hold
 		end
@@ -685,7 +764,8 @@ module vdp_command (
 			end
 			else if( ff_command == c_lfmm ) begin
 				if( ff_bit_count == 3'd0 || w_dx_overflow ) begin
-					if( w_ny_end ) begin
+					//	Every character, the last one included, returns DY to DY0.
+					if( w_lfmm_y_end ) begin
 						ff_dy <= ff_sy2[18:8];
 					end
 					else begin
@@ -695,6 +775,10 @@ module vdp_command (
 				else begin
 					//	hold
 				end
+			end
+			else if( ff_command == c_lfmc && (w_nx_end || w_dx_overflow) && w_lfmm_y_end ) begin
+				//	LFMC returns DY to DY0 after the last row, like LFMM.
+				ff_dy <= ff_sy2[18:8];
 			end
 			else begin
 				if( w_nx_end || w_sx_overflow || w_dx_overflow ) begin
@@ -718,54 +802,94 @@ module vdp_command (
 			ff_512pixel <= 1'b0;
 		end
 		else if( ff_start ) begin
-			ff_sx_active <= w_sx_active;
-			ff_dx_active <= w_dx_active;
-			ff_sy_active <= w_sy_active;
-			ff_dy_active <= w_dy_active;
+			//	SX のオーバーフロー判定 (LRMM は意図的に外してある)
+			ff_sx_active <= (ff_command == c_lmmm || ff_command == c_hmmm || ff_command == c_ymmm || ff_command == c_lmcm || ff_command == c_srch);
+			ff_sy_active <= (ff_command == c_lmmm || ff_command == c_hmmm || ff_command == c_ymmm || ff_command == c_lmcm || ff_command == c_lrmm);
+
+			ff_dx_active <= (ff_command == c_lmmm || ff_command == c_hmmm || ff_command == c_ymmm || ff_command == c_lmmc || ff_command == c_hmmc || 
+							 ff_command == c_lmmv || ff_command == c_hmmv || ff_command == c_lrmm || ff_command == c_lfmc || ff_command == c_lfmm ||
+							 ff_command == c_line);
+			ff_dy_active <= (ff_command == c_lmmm || ff_command == c_hmmm || ff_command == c_ymmm || ff_command == c_lmmc || ff_command == c_hmmc || 
+							 ff_command == c_lmmv || ff_command == c_hmmv || ff_command == c_lrmm || ff_command == c_lfmc || ff_command == c_lfmm ||
+							 ff_command == c_line);
 			ff_512pixel <= w_512pixel;
 		end
 	end
 
 	assign w_next_dx		= ff_dix ? ( { 1'b0, ff_dx } - w_next ): ( { 1'b0, ff_dx } + w_next );
 	assign w_next_dy		= ff_diy ? ( { 2'd0, ff_dy } - 13'd1  ): ( { 2'd0, ff_dy } + 13'd1  );
-	assign w_sx_active		= (ff_command == c_lmmm || ff_command == c_hmmm || ff_command == c_ymmm || ff_command == c_lmcm || ff_command == c_srch);
-	assign w_dx_active		= (ff_command == c_lmmm || ff_command == c_hmmm || ff_command == c_ymmm || ff_command == c_lmmc || ff_command == c_hmmc || 
-							   ff_command == c_lmmv || ff_command == c_hmmv || ff_command == c_lrmm || ff_command == c_lfmc || ff_command == c_lfmm ||
-							   ff_command == c_line);
-	//	_152: + c_lrmm — BUGFIX UPSTREAM QUE NOS FALTABA (hra1129/V9968_Cartridge
-	//	commit 9e3eb6d, 2026-02-23; doc/history.txt: "LRMMコマンドで、SYが進まなく
-	//	なっていたバグを修正"). Sin este termino ff_sy_active vale 0 durante todo un
-	//	LRMM, el bloque de ff_sy cae en el "hold" de la linea 480 y el codigo
-	//	especifico de LRMM (lineas 484-496) es INALCANZABLE: ff_sy queda congelada
-	//	y toda la rotacion lee la misma fila fuente.
-	//	Upstream vivo: vdp_command.v:694 lo tiene. Nuestro arbol venia del snapshot
-	//	th9958 (congelado 2026-01-28), anterior al fix. Ver ORIGEN.txt.
-	//	OJO: w_sx_active NO lleva c_lrmm — upstream lo excluye A PROPOSITO
-	//	("LRMM は意図的に外してある"). No "corregir" tambien esa linea.
-	assign w_sy_active		= (ff_command == c_lmmm || ff_command == c_hmmm || ff_command == c_ymmm || ff_command == c_lmcm || ff_command == c_lrmm);
-	assign w_dy_active		= (ff_command == c_lmmm || ff_command == c_hmmm || ff_command == c_ymmm || ff_command == c_lmmc || ff_command == c_hmmc || 
-							   ff_command == c_lmmv || ff_command == c_hmmv || ff_command == c_lrmm || ff_command == c_lfmc || ff_command == c_lfmm ||
-							   ff_command == c_line);
 	assign w_sx_overflow	= ff_sx_active && (w_next_sx[9] || (!ff_512pixel && w_next_sx[8]));
 	assign w_dx_overflow	= ff_dx_active && (w_next_dx[9] || (!ff_512pixel && w_next_dx[8]));
-	//	30/09/2026 (upstream HRA ef12ee3): con DIY = 1 el ORIGEN tambien tiene borde de arriba. LMMM/HMMM/YMMM solo
-	//	miraban el destino (w_dy_overflow); si SY llega antes a Y = 0 hay que acabar ahi (openMSX: clipNY_2 recorta NY
-	//	al minimo de SY y DY). La demo ds4.rom se paraba. Banco: g2cmd_check.py (casos DIY con SY < NY).
 	assign w_sy_overflow	= ff_sy_active && ff_diy && (ff_sy[20:8] == 13'd0);
 	assign w_dy_overflow	= w_next_dy[12];
 
 	// --------------------------------------------------------------------
 	//	Count N registers
 	// --------------------------------------------------------------------
+	//	The end-of-command write-back of NX/NY must not overwrite a byte that
+	//	the CPU has written for the next command while this one is finishing.
+	always @( posedge clk ) begin
+		if( !reset_n ) begin
+			ff_nx_cpu_written <= 2'b00;
+			ff_ny_cpu_written <= 2'b00;
+		end
+		else if( register_write && register_num[5:2] == 4'b1010 ) begin
+			if( register_num[1] ) begin
+				ff_ny_cpu_written[ register_num[0] ] <= 1'b1;
+			end
+			else if( ff_geo_hmmv ) begin
+				//	MSXimus: en una fila rapida de geo3d la otra mitad de NX se deshace en esta misma escritura (reg_nx, abajo)
+				ff_nx_cpu_written <= 2'b11;
+			end
+			else begin
+				ff_nx_cpu_written[ register_num[0] ] <= 1'b1;
+			end
+		end
+		else if( ff_start ) begin
+			ff_nx_cpu_written <= 2'b00;
+			ff_ny_cpu_written <= 2'b00;
+		end
+	end
+
+	assign w_nx_write_back	= { 2'd0, w_reg_nx[8:0] };
+	assign w_ny_write_back	= ff_geo_hmmv ? 11'd0 : ff_ny;
+	assign w_nx_end_value	= { ff_nx_cpu_written[1] ? reg_nx[10:8] : w_nx_write_back[10:8],
+								ff_nx_cpu_written[0] ? reg_nx[7:0]  : w_nx_write_back[7:0] };
+	assign w_ny_end_value	= { ff_ny_cpu_written[1] ? reg_ny[10:8] : w_ny_write_back[10:8],
+								ff_ny_cpu_written[0] ? reg_ny[7:0]  : w_ny_write_back[7:0] };
+	// NX/NY as the original LINE leaves them; a Geo3D HMMV interrupted by R#46 restores them too.
+	assign w_nx_line		= ff_geo_hmmv ? w_nx_end_value : reg_nx;
+	assign w_ny_line		= ff_geo_hmmv ? w_ny_end_value : reg_ny;
+	assign w_geo_r46_write	= register_write && register_num == 6'd46 && (ff_geo_hmmv || w_geo_hmmv_start);
+
 	always @( posedge clk ) begin
 		if( !reset_n ) begin
 			reg_nx	<= 11'd0;
 		end
 		else if( register_write && register_num == 6'd40 ) begin
 			reg_nx[7:0]		<= register_data;
+			if( ff_geo_hmmv && !ff_nx_cpu_written[1] ) begin
+				//	MSXimus: la mitad alta vuelve a la de la LINE (el +1 del HMMV puede haber acarreado al bit 8; tb_geo_abort 3)
+				reg_nx[10:8]	<= w_nx_write_back[10:8];
+			end
 		end
 		else if( register_write && register_num == 6'd41 ) begin
 			reg_nx[10:8]	<= register_data[2:0];
+			if( ff_geo_hmmv && !ff_nx_cpu_written[0] ) begin
+				reg_nx[7:0]		<= w_nx_write_back[7:0];
+			end
+		end
+		else if( w_geo_r46_write ) begin
+			// LINE includes its endpoint; HMMV counts pixels.
+			reg_nx <= w_geo_hmmv_start ? (w_nx_line + 11'd1) : w_nx_line;
+		end
+		else if( w_geo_hmmv_fallback ) begin
+			// LINE masks NX to nine bits when it starts.
+			//	MSXimus: sin pisar las mitades que la CPU haya escrito (tb_geo_abort escenario 10)
+			reg_nx <= w_nx_end_value;
+		end
+		else if( ff_geo_hmmv && w_command_flush_end ) begin
+			reg_nx <= w_nx_line;
 		end
 		else if( ff_start ) begin
 			if( ff_command == c_lrmm ) begin
@@ -773,13 +897,6 @@ module vdp_command (
 			end
 			else begin
 				reg_nx[10:9]	<= 2'd0;
-			end
-		end
-		else if( ff_count_valid ) begin
-			if( ff_command == c_lfmm ) begin
-				if( ff_bit_count == 3'd0 && w_ny_end ) begin
-					reg_nx	<= ff_nx;
-				end
 			end
 		end
 	end
@@ -796,6 +913,10 @@ module vdp_command (
 				ff_nx <= { 2'd0, w_next };
 			end
 		end
+		else if( w_geo_hmmv_fallback ) begin
+			// HMMV's X counter starts at one, LINE's at zero.
+			ff_nx <= ff_nx - 11'd1;
+		end
 		else if( !ff_command_execute || ff_cache_vram_valid ) begin
 			//	hold
 		end
@@ -806,7 +927,8 @@ module vdp_command (
 				end
 			end
 			else if( ff_command == c_lfmm ) begin
-				if( w_ny_end ) begin
+				// NX counts characters: advance once per character, after its last row and last bit.
+				if( ff_bit_count == 3'd0 && w_lfmm_y_end ) begin
 					ff_nx <= ff_nx + 11'd1;
 				end
 			end
@@ -839,6 +961,12 @@ module vdp_command (
 				reg_ny[10:8]	<= { 1'b0, register_data[1:0] };
 			end
 		end
+		else if( w_geo_r46_write ) begin
+			reg_ny <= w_geo_hmmv_start ? 11'd1 : w_ny_line;
+		end
+		else if( w_geo_hmmv_fallback ) begin
+			reg_ny <= w_ny_end_value;		//	MSXimus: igual que NX
+		end
 		else if( ff_start ) begin
 			if( ff_command == c_lrmm ) begin
 				// hold
@@ -847,24 +975,31 @@ module vdp_command (
 				reg_ny[10]	<= 1'b0;
 			end
 		end
-		//	FIX ABORTO 2b (MSXimus): misma guarda que en ff_command_execute --
-		//	el flush_end del comando ABORTADO no es el fin del comando NUEVO.
-		else if( w_cache_flush_end && (ff_state == c_state_finish) ) begin
-			reg_ny <= ff_ny;
+		else if( w_command_flush_end ) begin
+			reg_ny <= w_ny_end_value;
 		end
 	end
 
+	//	ff_ny counts down the rows left, as the V9958 NY does, and is written back to NY at the end:
+	//	0 after all rows, NY - N when an edge ends the command after N rows.
 	always @( posedge clk ) begin
 		if( !reset_n ) begin
-			ff_ny	<= 11'd1;
+			ff_ny	<= 11'd0;
+		end
+		else if( w_geo_r46_write && !w_geo_hmmv_start ) begin
+			//	A STOP that interrupts a Geo3D HMMV must leave NY of the original LINE.
+			ff_ny <= w_ny_line;
 		end
 		else if( ff_start ) begin
-			if( ff_command[3:2] == 2'b01  ) begin
-				ff_ny <= reg_ny;
+			if( ff_command == c_stop && ff_command_execute ) begin
+				//	STOP leaves the count of the interrupted command.
 			end
 			else begin
-				ff_ny <= 11'd1;
+				ff_ny <= w_ny_mask & reg_ny;
 			end
+		end
+		else if( w_geo_hmmv_fallback ) begin
+			ff_ny <= 11'd0;
 		end
 		else if( !ff_command_execute || ff_cache_vram_valid ) begin
 			//	hold
@@ -874,27 +1009,34 @@ module vdp_command (
 		end
 		else if( ff_count_valid ) begin
 			if( ff_command == c_lfmm ) begin
-				if( ff_bit_count == 3'd0 ) begin
-					if( w_ny_end ) begin
-						ff_ny <= 11'd1;
+				// The screen edge ends the character row as well as its eighth bit.
+				if( ff_bit_count == 3'd0 || w_dx_overflow ) begin
+					//	Every character, the last one included, reloads NY0, so LFMM leaves NY as it was set.
+					if( w_lfmm_y_end ) begin
+						ff_ny <= w_ny_mask & reg_ny;
 					end
 					else begin
-						ff_ny <= w_ny[10:0];
+						ff_ny <= w_ny_dec;
 					end
 				end
 			end
-			else if( (w_nx_end || w_sx_overflow || w_dx_overflow) && !w_ny_end ) begin
-				ff_ny <= w_ny[10:0];
+			else if( ff_command == c_lfmc && (w_nx_end || w_dx_overflow) && w_lfmm_y_end ) begin
+				//	LFMC reloads NY0 after the last row, so it leaves NY as it was set, like LFMM.
+				ff_ny <= w_ny_mask & reg_ny;
+			end
+			else if( w_nx_end || w_sx_overflow || w_dx_overflow ) begin
+				ff_ny <= w_ny_dec;
 			end
 		end
 	end
 
-	assign w_ny			= { 1'b0, ff_ny } + 12'd1;
-	//	NX se redondea al byte con el mismo paso registrado (30/09, upstream HRA 4410365)
+	assign w_ny_mask	= reg_vram256k_mode ? 11'h7FF : 11'h3FF;
+	assign w_ny_dec		= w_ny_mask & (ff_ny - 11'd1);
 	assign w_nx_max		= ff_pixel_step[2] ? { reg_nx[10:2], 2'd0 }:
 	            		  ff_pixel_step[1] ? { reg_nx[10:1], 1'd0 }: reg_nx;
 	assign w_nx_end		= (ff_nx == w_nx_max && ff_command != c_ymmm);
-	assign w_ny_end		= (ff_ny == reg_ny) | w_ny[11] | (w_ny[10] & ~reg_vram256k_mode);
+	//	The last row is the one with a count of 1; NY=0 means 1024 lines (2048 in the 256KB mode).
+	assign w_ny_end		= reg_vram256k_mode ? (ff_ny == 11'd1) : (ff_ny[9:0] == 10'd1);
 
 	//	LINEコマンドの分子を示すカウンタ
 	assign w_reg_nx		= reg_nx - 11'd1;
@@ -907,18 +1049,26 @@ module vdp_command (
 			//	線分を構成する水平又は垂直の直線の最初と最後を均等サイズにするために分母の半分の値を事前に足しておく
 			ff_nyb	<= { 1'd0, w_reg_nx[10:1] };
 		end
+		else if( w_geo_hmmv_fallback ) begin
+			// The horizontal LINE has NY=0, so its Y accumulator need not advance.
+			ff_nyb <= 12'd0;
+		end
 		else if( !ff_command_execute || ff_cache_vram_valid ) begin
 			//	hold
 		end
 		else if( ff_count_valid ) begin
+			//	The V9958 keeps this accumulator in 10 bits, which shapes lines with NY > NX.
 			if( w_line_shift ) begin
-				ff_nyb	<= w_next_nyb[11:0] + { 1'b0, reg_nx };
+				ff_nyb	<= w_nyb_shift & w_nyb_mask;
 			end
 			else begin
-				ff_nyb	<= w_next_nyb[11:0];
+				ff_nyb	<= w_next_nyb[11:0] & w_nyb_mask;
 			end
 		end
 	end
+
+	assign w_nyb_shift	= w_next_nyb[11:0] + { 1'b0, reg_nx };
+	assign w_nyb_mask	= reg_vram256k_mode ? 12'h7FF : 12'h3FF;
 
 	assign w_nx			= ff_nx + { 1'd0, w_next };
 	assign w_next_nyb	= { 1'b0, ff_nyb } - { 2'd0, reg_ny };
@@ -933,6 +1083,10 @@ module vdp_command (
 		else if( ff_state == c_state_lmcm_make ) begin
 			ff_color	<= ff_read_pixel;
 		end
+		else if( ff_state == c_state_pre_finish && ff_command == c_point ) begin
+			//	On the V9958 S#7 and R#44 are the same color register.
+			ff_color	<= ff_read_pixel;
+		end
 	end
 
 	always @( posedge clk ) begin
@@ -945,6 +1099,10 @@ module vdp_command (
 		else if( ff_state == c_state_pre_finish && ff_command == c_point ) begin
 			ff_status_color	<= ff_read_pixel;
 		end
+		else if( register_write && register_num == 6'd44 ) begin
+			//	R#44 への書き込みはカラーラッチそのもの (openMSX: COL = value)
+			ff_status_color	<= register_data;
+		end
 	end
 
 	always @( posedge clk ) begin
@@ -954,11 +1112,8 @@ module vdp_command (
 		else if( ff_start ) begin
 			ff_read_color	<= 1'b0;
 		end
-		else if( read_color ) begin
-			ff_read_color	<= 1'b1;
-		end
 		else if( ff_state == c_state_lmcm_next ) begin
-			ff_read_color	<= 1'b0;
+			ff_read_color	<= read_color && ff_transfer_ready;
 		end
 	end
 
@@ -998,10 +1153,12 @@ module vdp_command (
 		end
 		else if( ff_start ) begin
 			//	precarga: la cola nace con el R#44 vigente como primer byte
+			//	MSXimus 1/12 (VDPREG de HRA!): en LFMC el CLR es el color de tinta, no el primer byte de la letra:
+			//	la cola nace vacia y el motor espera la primera escritura a R#44 (TR=1), como en HRA!.
 			ff_cpu_fifo[0]	<= ff_color;
-			ff_cf_wp		<= 3'd1;
+			ff_cf_wp		<= ( ff_command == c_lfmc ) ? 3'd0 : 3'd1;
 			ff_cf_rp		<= 3'd0;
-			ff_cf_cnt		<= 4'd1;
+			ff_cf_cnt		<= ( ff_command == c_lfmc ) ? 4'd0 : 4'd1;
 		end
 		else begin
 			if( w_cpu_data_push ) begin
@@ -1024,18 +1181,19 @@ module vdp_command (
 			ff_transfer_ready		<= 1'b0;
 			ff_fore_color			<= 8'd0;
 		end
-		else if( register_write && (register_num == 6'd44) ) begin
+		else if( register_write && (register_num == 6'd44) && !(ff_command == c_lmcm && ff_command_execute) ) begin
 			//	lmmc, hmmc, lfmc が VRAM へ書き終えるまで、転送禁止 (CPU→R#44)
+			//	※ LMCM 実行中の R#44 書き込みでは TR を落とさない (書き込みは
+			//	  カラーラッチの更新＋次フェッチの再アームとして扱う)
 			ff_transfer_ready		<= 1'b0;
 		end
 		else if( ff_state == c_state_lmmc_next || ff_state == c_state_hmmc_next || (ff_state == c_state_lfmc_next && ff_bit_count == 3'd0) ) begin
-			//	lmmc, hmmc, lfmc が VRAM へ書き終えるまで、転送禁止 (CPU→R#44)
-			//	FIX BYTE PERDIDO: TR=1 solo con la cola vacia (handshake
-			//	clasico byte a byte para el software que SI hace poll de TR)
+			//	FIX BYTE PERDIDO (MSXimus): TR=1 solo con la cola vacia (handshake clasico byte a byte)
 			ff_transfer_ready		<= w_cpu_fifo_empty;
 		end
 		else if( ff_command == c_lmcm && ff_start ) begin
-			//	lmcm が開始されたので、転送禁止 (S#7→CPU)
+			//	MSXimus: TR esta a 1 en reposo (_183, abajo), asi que LMCM ha de bajarlo al arrancar; si no, su espera de
+			//	"TR pendiente" (HRA! v0.99.x) ve un TR viejo y la CPU lee S#7 antes de la primera lectura (tb_lmcm).
 			ff_transfer_ready		<= 1'b0;
 		end
 		else if( ff_command == c_lfmc && ff_start ) begin
@@ -1054,7 +1212,9 @@ module vdp_command (
 			//	lmcm で 読みだした VRAM の値を転送し終えたので、次のために転送禁止 (S#7→CPU)
 			ff_transfer_ready		<= 1'b0;
 		end
-		else if( ff_state == c_state_idle && !ff_start ) begin
+		else if( ff_state == c_state_idle && !ff_start && ff_command != c_lmcm ) begin
+			//	MSXimus 1/12 (VDPREG de HRA!): tras un LMCM el TR queda a 0 con la ultima lectura de S#7; si se
+			//	re-arma aqui, S#2 lee TR=1 y CE=0 a la vez y quien lee "si TR, S#7" se lleva un byte de mas.
 			//	_183 FIX TR-IDLE (caza Fleet 04/08): en el chip real S#2.TR lee
 			//	1 siempre que no hay transferencia CPU en curso (el reposo
 			//	clasico es S#2=0x8C, y la traza openMSX de Fleet muestra la
@@ -1106,13 +1266,38 @@ module vdp_command (
 			ff_command			<= 4'd0;
 			ff_start			<= 1'b0;
 		end
-		else if( register_write && (register_num == 6'd46) ) begin
+		else if( register_write && (register_num == 6'd46) && w_effective_mode ) begin
 			ff_logical_opration	<= register_data[3:0];
-			ff_command			<= register_data[7:4];
+			ff_command			<= w_geo_hmmv_start ? c_hmmv : register_data[7:4];
 			ff_start			<= 1'b1;
+		end
+		else if( register_write && (register_num == 6'd46) ) begin
+			//	An ignored command still ends a running one, as the V9958 does.
+			ff_command			<= c_stop;
+			ff_start			<= ff_command_execute;
 		end
 		else begin
 			ff_start			<= 1'b0;
+			if( ff_geo_hmmv && (w_geo_hmmv_fallback || w_command_flush_end) ) begin
+				ff_command <= c_line;
+			end
+		end
+	end
+
+	always @( posedge clk ) begin
+		if( !reset_n ) begin
+			ff_pixel_step	<= 3'd1;
+		end
+		else if( register_write && (register_num == 6'd46) && w_effective_mode ) begin
+			if( register_data[7:6] != 2'b11 || !(ff_screen_mode_clone[c_g4] || ff_screen_mode_clone[c_g5] || ff_screen_mode_clone[c_g6] || ff_fg4) ) begin
+				ff_pixel_step	<= 3'd1;
+			end
+			else if( ff_screen_mode_clone[c_g5] && !ff_fg4 ) begin
+				ff_pixel_step	<= 3'd4;
+			end
+			else begin
+				ff_pixel_step	<= 3'd2;
+			end
 		end
 	end
 
@@ -1216,18 +1401,7 @@ module vdp_command (
 		else if( ff_start ) begin
 			ff_command_execute <= 1'b1;
 		end
-		//	FIX ABORTO 2b (MSXimus): w_cache_flush_end SOLO es "fin de comando"
-		//	si el motor lo esta esperando en c_state_finish. Un start (R#46) a
-		//	mitad del flush del comando ANTERIOR salta ya a la orden nueva, pero
-		//	el flush viejo sigue su curso y su flush_end llegaba igual: apagaba
-		//	el CE RECIEN encendido, y con el se congelan los contadores del
-		//	comando nuevo (todos se retienen con !ff_command_execute) -> el
-		//	comando pintaba UN pixel y se quedaba clavado hasta el siguiente
-		//	R#46. Con la guarda, el pulso rancio se ignora.
-		//	Banco: tools/v9968_sim/tb_cmdghost.sv (el rectangulo fantasma).
-		//	NO cambia el flujo normal: el motor SIEMPRE espera ese flush_end
-		//	parado en c_state_finish (ver la rama de ese estado mas abajo).
-		else if( w_cache_flush_end && (ff_state == c_state_finish) ) begin
+		else if( w_command_flush_end ) begin
 			ff_command_execute <= 1'b0;
 		end
 	end
@@ -1236,9 +1410,7 @@ module vdp_command (
 		if( !reset_n ) begin
 			ff_border_detect <= 1'b0;
 		end
-		//	FIX ABORTO 2b (MSXimus): misma guarda que en ff_command_execute --
-		//	el flush_end del comando ABORTADO no es el fin del comando NUEVO.
-		else if( w_cache_flush_end && (ff_state == c_state_finish) ) begin
+		else if( w_command_flush_end ) begin		//	MSXimus FIX ABORTO 2b
 			ff_border_detect <= ff_border_detect | ff_border_detect_request;
 		end
 		else if( clear_border_detect ) begin
@@ -1418,7 +1590,7 @@ module vdp_command (
 
 			c_state_srch_compare: begin
 				//	Compare (SX,SY) and R#44
-				if( (ff_read_pixel == ff_color) == ff_eq ) begin
+				if( (ff_read_pixel == (ff_color & w_color_mask)) == ff_eq ) begin
 					//	Increment/Decrement
 					ff_count_valid				<= 1'b1;
 					ff_state					<= c_state_srch_next;
@@ -1462,7 +1634,8 @@ module vdp_command (
 				ff_cache_vram_write		<= 1'b1;
 				ff_cache_vram_wdata		<= w_destination;
 				ff_count_valid			<= 1'b1;
-				if( w_nx_end || w_dx_overflow || (ff_diy == 1'b1 && ff_dy == 11'd0 && w_dy_overflow == 1'b1) ) begin
+				//	Stepping above Y=0 ends the command; X-major lines step Y only on a shift.
+				if( w_nx_end || w_dx_overflow || (ff_diy == 1'b1 && ff_dy == 11'd0 && (ff_maj || w_line_shift)) ) begin
 					ff_state				<= c_state_pre_finish;
 				end
 				else if( reg_command_high_speed_mode ) begin
@@ -1562,18 +1735,15 @@ module vdp_command (
 			//	LMCM command --------------------------------------------------
 			c_state_lmcm: begin
 				ff_count_valid			<= 1'b0;
-				if( (w_nx_end || w_sx_overflow || w_dx_overflow) && w_ny_end ) begin
-					ff_state				<= c_state_pre_finish;
-				end
-				else begin
-					//	Read the location of (DX, DY)
-					ff_cache_vram_address	<= w_address_d;
+				//	Keep the previous S#7 value until a pending TR is read.
+				if( !ff_transfer_ready ) begin
+					ff_cache_vram_address	<= w_address_s;
 					ff_cache_vram_valid		<= 1'b1;
 					ff_cache_vram_write		<= 1'b0;
 					ff_state				<= c_state_wait_rdata_en;
 					ff_next_state			<= c_state_lmcm_make;
 					ff_wait_count			<= c_wait_lmcm;
-					ff_xsel					<= ff_dx[1:0];
+					ff_xsel					<= ff_sx[9:8];
 				end
 			end
 			c_state_lmcm_make: begin
@@ -1581,12 +1751,23 @@ module vdp_command (
 			end
 			c_state_lmcm_next: begin
 				if( ff_read_color ) begin
-					if( (w_nx_end || w_sx_overflow || w_dx_overflow) && (w_ny_end || w_dy_overflow) ) begin
+					if( (w_nx_end || w_sx_overflow || w_dx_overflow) && (w_ny_end || w_sy_overflow) ) begin
+						//	The last transfer also steps SY and NY.
+						ff_count_valid			<= 1'b1;
 						ff_state				<= c_state_pre_finish;
+					end
+					else if( reg_command_high_speed_mode ) begin
+						ff_count_valid			<= 1'b1;
+						//	SX のカウントアップが終わるまでの 1clk を待機する
+						ff_wait_counter			<= 8'd1;
+						ff_next_state			<= c_state_lmcm;
+						ff_state				<= c_state_wait_counter;
 					end
 					else begin
 						ff_count_valid			<= 1'b1;
-						ff_state				<= c_state_lmcm;
+						ff_wait_counter			<= { c_wait_lmcm, 2'b11 };
+						ff_next_state			<= c_state_lmcm;
+						ff_state				<= c_state_wait_counter;
 					end
 				end
 				else begin
@@ -1597,11 +1778,10 @@ module vdp_command (
 			//	LMMC command --------------------------------------------------
 			c_state_lmmc: begin
 				if( w_cpu_fifo_empty ) begin
-					//	FIX BYTE PERDIDO: la espera mira la cola de entrega,
-					//	no TR (que el paso por *_next podia pisar)
+					//	FIX BYTE PERDIDO (MSXimus): la espera mira la cola de entrega, no TR
 				end
 				else begin
-					//	Copy source pixel value (byte POPeado de la cola)
+					//	Copy source pixel value (byte de la cola)
 					ff_source				<= w_cpu_data;
 					//	Read the location of (DX, DY)
 					ff_cache_vram_address	<= w_address_d;
@@ -1645,25 +1825,31 @@ module vdp_command (
 
 			//	HMMV command --------------------------------------------------
 			c_state_hmmv: begin
-				//	Write the location of (DX, DY)
-				ff_cache_vram_address	<= w_address_d;
-				ff_cache_vram_valid		<= 1'b1;
-				ff_cache_vram_write		<= 1'b1;
-				ff_cache_vram_wdata		<= ff_color;
-				ff_count_valid			<= 1'b1;
-				if( (w_nx_end || w_sx_overflow || w_dx_overflow) && (w_ny_end || w_dy_overflow) ) begin
-					ff_state				<= c_state_pre_finish;
-				end
-				else if( reg_command_high_speed_mode ) begin
-					//	SX, DX のカウントアップが終わるまでの 1clk を待機する
-					ff_wait_counter			<= 8'd1;
-					ff_next_state			<= c_state_hmmv;
-					ff_state				<= c_state_wait_counter;
+				if( w_geo_hmmv_fallback ) begin
+					ff_count_valid			<= 1'b0;
+					ff_state				<= c_state_line;
 				end
 				else begin
-					ff_wait_counter			<= { c_wait_hmmv, 2'b11 };
-					ff_next_state			<= c_state_hmmv;
-					ff_state				<= c_state_wait_counter;
+					//	Write the location of (DX, DY)
+					ff_cache_vram_address	<= w_address_d;
+					ff_cache_vram_valid		<= 1'b1;
+					ff_cache_vram_write		<= 1'b1;
+					ff_cache_vram_wdata		<= ff_color;
+					ff_count_valid			<= 1'b1;
+					if( (w_nx_end || w_sx_overflow || w_dx_overflow) && (w_ny_end || w_dy_overflow) ) begin
+						ff_state				<= c_state_pre_finish;
+					end
+					else if( reg_command_high_speed_mode ) begin
+						//	SX, DX のカウントアップが終わるまでの 1clk を待機する
+						ff_wait_counter			<= 8'd1;
+						ff_next_state			<= c_state_hmmv;
+						ff_state				<= c_state_wait_counter;
+					end
+					else begin
+						ff_wait_counter			<= { c_wait_hmmv, 2'b11 };
+						ff_next_state			<= c_state_hmmv;
+						ff_state				<= c_state_wait_counter;
+					end
 				end
 			end
 
@@ -1737,7 +1923,7 @@ module vdp_command (
 			//	HMMC command --------------------------------------------------
 			c_state_hmmc: begin
 				if( w_cpu_fifo_empty ) begin
-					//	FIX BYTE PERDIDO: idem c_state_lmmc
+					//	FIX BYTE PERDIDO (MSXimus): la espera mira la cola de entrega, no TR
 				end
 				else begin
 					//	Write the location of (DX, DY)
@@ -1820,8 +2006,7 @@ module vdp_command (
 			//	LFMC command --------------------------------------------------
 			c_state_lfmc: begin
 				if( w_cpu_fifo_empty ) begin
-					//	FIX BYTE PERDIDO: idem c_state_lmmc (el patron sigue
-					//	saliendo de ff_color; el pop mantiene la cuenta)
+					//	FIX BYTE PERDIDO (MSXimus): la espera mira la cola de entrega, no TR
 				end
 				else begin
 					ff_state				<= c_state_lfmc_read;
@@ -1865,7 +2050,7 @@ module vdp_command (
 			//	LFMM command --------------------------------------------------
 			c_state_lfmm: begin
 				//	Read the location of ff_font_address
-				ff_cache_vram_address	<= ff_font_address;
+				ff_cache_vram_address	<= w_font_address;
 				ff_cache_vram_valid		<= 1'b1;
 				ff_cache_vram_write		<= 1'b0;
 				ff_state				<= c_state_wait_rdata_en;
@@ -1896,10 +2081,10 @@ module vdp_command (
 				ff_cache_vram_write		<= 1'b1;
 				ff_cache_vram_wdata		<= w_destination;
 				ff_count_valid			<= 1'b1;
-				if( (w_nx_end || w_dx_overflow) && (w_ny_end || w_dy_overflow) ) begin
+				if( ((w_nx_end && ff_bit_count == 3'd0) || w_dx_overflow) && (w_ny_end || w_dy_overflow) ) begin
 					ff_state				<= c_state_pre_finish;
 				end
-				else if( ff_bit_count != 3'd0 ) begin
+				else if( ff_bit_count != 3'd0 && !w_dx_overflow ) begin
 					ff_wait_counter			<= 8'd1;
 					ff_next_state			<= c_state_lfmm_read;
 					ff_state				<= c_state_wait_counter;
@@ -1992,7 +2177,7 @@ module vdp_command (
 		endcase
 	endfunction
 
-	assign w_lop_pixel		= func_lop( ff_logical_opration, ff_source, ff_read_pixel );
+	assign w_lop_pixel		= func_lop( ff_logical_opration, ff_source & w_color_mask, ff_read_pixel );
 
 	function [7:0] func_destination(
 		input		[1:0]	bpp,
@@ -2051,6 +2236,8 @@ module vdp_command (
 		.command_vram_rdata				( command_vram_rdata			),
 		.command_vram_rdata_en			( command_vram_rdata_en			)
 	);
+	// A previous command's flush must not change the state of a restarted command.
+	assign w_command_flush_end	= w_cache_flush_end && (ff_state == c_state_finish) && !ff_start;
 
 	// --------------------------------------------------------------------
 	//	Status registers

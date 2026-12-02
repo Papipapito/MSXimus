@@ -10,11 +10,18 @@
 
 <p align="center">🇬🇧 <a href="README.md">English version</a></p>
 
-# ⚠️ Este proyecto ha pasado a la edición V9958: [MSXimus_V9958](https://github.com/Papipapito/MSXimus_V9958)
+# Dos firmwares, un solo repositorio (v3.8.9 beta)
 
-**El MSXimus 60K se desarrolla ahora como [MSXimus_V9958](https://github.com/Papipapito/MSXimus_V9958)**, con el VDP V9958 clásico. El V9968 se ha sacado de la Console 60K porque el cambio de diseño que ha tenido (una VRAM de 4 MB en bancos) hace inviable meterlo dentro de la 60K sin sacrificar otras cosas.
+Desde la v3.8.9 la Console 60K tiene **dos firmwares que salen del mismo árbol de código**, con los mismos arreglos y el mismo número de versión que la Console 138K:
 
-Este repositorio se queda como está, con la línea del V9968 hasta donde llegó (v3.8.4). Ya no se actualiza, y la actualización por red (`MXUPDATE /N` e *Instalar actualización* en el menú) instala ahora la edición V9958.
+| Firmware | VDP | Para |
+|---|---|---|
+| **V9968** | El V9968 de Takayuki Hara (HRA!): todo lo del V9958 más sus modos propios, hasta la v0.99.14 (la VRAM de 4 MB en bancos de la v0.99.11 no cabe en la 60K) | Las demos y el software del V9968, y el catálogo MSX2+ de siempre |
+| **V9958** | El V9958 clásico del linaje OCM / ESE | El más compatible, con sitio de sobra en la FPGA (88 % frente a 98 %) |
+
+Los dos llevan el OPL4 (MoonSound), SCC, MSX-Audio y MSX-Music, Nextor 3 y el panel de F12. Se cambia de uno a otro cuando quieras con **`MXUPDATE /N`** (o `/B` para el canal beta): MXUPDATE 1.8 enseña los dos firmwares y propone el que tienes instalado. La release de GitHub lleva los dos `.fs`.
+
+La edición V9958 vivió un tiempo en su propio repositorio, [MSXimus_V9958](https://github.com/Papipapito/MSXimus_V9958); ahora es el firmware V9958 de este.
 
 <p align="center"><img src="docs/img/v9968_devcon.jpg" alt="La demo DEVCON del V9968 corriendo en el MSXimus" width="820"/></p>
 <p align="center"><i>La demo oficial del V9968 de HRA!, corriendo en el MSXimus.</i></p>
@@ -281,7 +288,15 @@ El proyecto de Bambu Studio, los STL, los ajustes de impresión y las notas de m
 
 ## Estado
 
+**v3.8.9 beta (02/12/2026): dos firmwares, V9958 y V9968.** Publicada en el canal beta de msx.barcelona (`MXUPDATE /B`) y como pre-release de GitHub. El V9968 trae los arreglos de HRA! v0.99.2 a v0.99.14, los de Rescate Atlántida y North & South y los dos de los registros de comandos que pide la prueba `VDPREG.COM` de HRA! (0 fallos de 610 en simulación). **Sin probar todavía en placa.** El canal estable sigue en la versión anterior hasta entonces.
+
+### v3.8.4
+
 **La v3.8.4 (16/10/2026) cierra la línea Console 60K.** Es el core v3.8 con las cuatro actualizaciones por red 3.8.1 a 3.8.4 (el OPL4 como el chip real: relectura de registros, F8 y NEW2, margen del motor wave, fundidos, envolvente, pan, DAMP y pseudo-reverb, y el ruido de *Dutch Moonsound Veterans* resuelto), validada en placa el 16/10/2026 con las demos y discos de MoonSound que habían enseñado los defectos. Las 3.8.x se instalan con `MXUPDATE /N` desde msx.barcelona; desde el 10/11/2026 es también la release de GitHub (v3.8.4, con los packs de Nextor 3.0 final). No hay más versiones previstas del 60K: los motores siguen evolucionando en la línea MSXimus Z (Zynq) y solo un fallo grave reabriría esta. La v3.8.0b3 se validó en placa el 02/10/2026 (puente de la flash, `MXUPDATE /N` con el certificado validado, `/R`), la v3.7.6 el 30/09/2026 y la v3.7.5 antes que ella (imagen desde el primer encendido, el navegador de la SD ordenado, un mando USB genérico). La base de la v3.7 se validó con la batería de tests del V9968 de HRA!, las demos DEVCON, Metal Gear 2, Aleste 2 y el catálogo MSX2+ habitual. El V9968 está alineado con la **última revisión publicada** por HRA!; su procedencia y cada parche local están documentados en [`fpga/v9968/ORIGEN.txt`](fpga/v9968/ORIGEN.txt).
+
+### Compilar cada firmware
+
+`fpga/build.tcl` con el IDE de Gowin 1.9.12 (`gw_sh build.tcl` desde `fpga/`). El árbol se guarda en la configuración **V9958**: tal cual da el firmware V9958 (antes, quita de `constraints/msx_console60k.cst` las dos líneas `INS_LOC "u_vddr3/..."`: fijan la interfaz DDR3 del V9968, que este build no tiene). Para el firmware **V9968**, descomenta `` `define ENABLE_V9968_VDP`` y `` `define ENABLE_VRAM_DDR3`` en `top.v` y pon `USE_V9968 1` y `USE_VRAM_DDR3 1` en `build.tcl`. El V9968 llena el 98 % del chip: el place and route hay que probarlo con varias semillas hasta que una cierre el timing.
 
 ## Estructura del repositorio
 
@@ -297,6 +312,13 @@ fpga/            top.v, build.tcl
 tools/           Testbenches y utilidades de validación
   mxupd.py       Hace los .UPD y el manifiesto de la actualización
 ```
+
+## Lo nuevo de la v3.8.9 beta (02/12/2026)
+
+- **Dos firmwares del mismo árbol**, V9968 y V9958, con el mismo número de versión que la 138K (puerto 29h = 9). El panel de F12 funciona en los dos.
+- **V9968:** HRA! v0.99.2 a v0.99.14 (interrupciones de línea, registros de los comandos como en el V9958, sprites, scroll, SCREEN 8 con EPAL = 0, SCREEN 10-12...), la escritura tras poner una dirección de lectura va a A+1 (Rescate Atlántida) y los dos arreglos que pide `VDPREG.COM`: tras un LMCM el TR ya no se re-arma con el motor parado, y LFMC arranca con la cola de la CPU vacía (el CLR es el color de tinta).
+- **Los dos:** la BIOS repetida en la página 0 de los subslots 0-1 a 0-3 (el cargador de cinta de North & South).
+- **MXUPDATE 1.8:** ofrece los dos firmwares de la 60K y propone el instalado; hasta 8 imágenes por placa y nombres de fichero de hasta 31 caracteres (la actualización por red de la 3.8.4-V9958 no se podía bajar con `/N /R`).
 
 ## Lo nuevo de la v3.8.4 (release de GitHub desde el 10/11/2026)
 

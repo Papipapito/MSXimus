@@ -348,3 +348,20 @@ Core: dado 4001, c70eae6d, margen 0,771 ns (clk_54m→clk_108m, `u_sddma` → `m
 - La línea 138K: ninguna campaña desde la v3.7 da margen (el V9968 a 88,5 MHz y el cruce CPU → SDRAM); necesita trabajo de timing propio, no más dados, y no hay placa para probarla.
 - Entender por qué el `cpu_run` registrado (v3.6d) deja la SDRAM sin arrancar, si es que es él: un segundo dado con y sin el registro lo cerraría.
 - Publicar la v3.6: carpeta de release, notas y créditos.
+
+## v3.8.9 beta (2 de diciembre de 2026): dos firmwares, V9958 y V9968, del mismo árbol
+
+El número de la 138K (puerto 29h = 9) y los mismos arreglos. Publicada en el canal beta de msx.barcelona (MXUPDATE /B) y como pre-release de GitHub.
+
+- **Dos firmwares del mismo código:**
+  - **V9968**: HRA! v0.99.2 a v0.99.14 (sin la v0.99.11, los bancos de 4 MB, que no caben), la escritura tras poner una dirección de lectura va a A+1 (Rescate Atlántida) y los dos arreglos que pide VDPREG.COM de HRA!: el TR tras un LMCM, y LFMC arranca con la cola de la CPU vacía (el CLR es la tinta). Simulado con el script de VDPREG: 0 fallos de 610.
+  - **V9958**: el VDP clásico de 	n_vdp_v3_v9958, sin V9968 ni geo3d. La línea MSXimus_V9958 traída a este árbol: el /WAIT a 1, el arranque sin esperar a la DDR3 y el panel F12 de los dos firmwares en msx2hdmi.
+- **Los dos:** la BIOS repetida en la página 0 de los subslots 0-1 a 0-3 (North & South).
+- **MXUPDATE 1.8** propone el firmware instalado (el V9968 responde en su puerto #4, 9Ch; el V9958 no) y lee hasta 8 imágenes por placa y nombres de hasta 31 caracteres. `mxupd.py publicar --firmware v58=... --firmware v68=...` deja cuatro imágenes con Nextor 3, en castellano y en inglés.
+
+| | |
+|---|---|
+| V9968 | dado 6599, +0,004 ns, CLS 98 %, md5 `05a3a4e2` (`.bin` `faca25c2`). El arreglo de VDPREG aprieta el motor de comandos al 98 %: de 13 dados solo cerró este |
+| V9958 | dado 6217, CLS 88 %, md5 `40982e35` (`.bin` `394321d2`) |
+
+**Sin probar en placa.**

@@ -185,7 +185,23 @@ module msx2hdmi_v9968 #(
 
     // Ring buffer BRAM dual-clock inferida (mismo patrón que sms2hdmi):
     // escritura en always @(posedge clk), lectura registrada en clk_pixel.
-    logic [17:0] mem [0:32*RING_W-1];
+    //
+    // 11/11/2026 RING EN TRES TROZOS (sitio para la cache de sprites del
+    // shim, SPC = 1). Un solo `mem [0:20479]` de 18 bits lo montaba el
+    // sintetizador como 32768 x 18 en tiras de 1 bit (16384x1): 2 x 18 =
+    // 36 BSRAM, cuando 20480 x 18 cabe en 20-22. Partido por la direccion
+    // lineal (la misma de siempre, slot*640 + x):
+    //   ring_lo [0:16383]  direcciones 0..16383      (addr[14] = 0)
+    //   ring_h0 [0:2047]   direcciones 16384..18431  (addr[14:11] = 1000)
+    //   ring_h1 [0:2047]   direcciones 18432..20479  (addr[14:11] = 1001)
+    // = 18 + 2 + 2 = 22 BSRAM. La escritura nunca pasa de 20479 (x < RING_W,
+    // slot <= 31) y la lectura tampoco (xx <= 639, yy[4:0] <= 31), asi que
+    // ningun trozo se pisa con otro. Misma latencia: el dato sigue saliendo
+    // registrado de la BSRAM y el mux de 3 (antes el de 2 de las dos
+    // mitades de 16384) va delante del registro rgb, como antes.
+    logic [17:0] ring_lo [0:16383];
+    logic [17:0] ring_h0 [0:2047];
+    logic [17:0] ring_h1 [0:2047];
 
     wire hs_act = HS_ACTIVE_LOW ? ~hs_n : hs_n;
     wire vs_act = VS_ACTIVE_LOW ? ~vs_n : vs_n;
@@ -280,10 +296,16 @@ module msx2hdmi_v9968 #(
         end
     end
 
-    always @(posedge clk) begin
-        if (wr_en)
-            mem[wr_addr] <= wr_data;
-    end
+    // un always por trozo: cada uno es una BSRAM inferida con su propio WE
+    always @(posedge clk)
+        if (wr_en && !wr_addr[14])
+            ring_lo[wr_addr[13:0]] <= wr_data;
+    always @(posedge clk)
+        if (wr_en && wr_addr[14] && !wr_addr[11])
+            ring_h0[wr_addr[10:0]] <= wr_data;
+    always @(posedge clk)
+        if (wr_en && wr_addr[14] && wr_addr[11])
+            ring_h1[wr_addr[10:0]] <= wr_data;
 
     // Toggle de frame: al INICIO de la línea y0 + LOCK_LINES (relativo a y0)
     reg frame_tgl = 1'b0;
@@ -518,7 +540,11 @@ module msx2hdmi_v9968 #(
     wire [14:0] rd_base = use_tgt_r ? (tgt_is0_r ? 15'd0 : yy720_inc_r)
                                     : yy720_r;
     wire [14:0] rd_addr = rd_base + {5'd0, xx};
-    reg  [17:0] rd_data = 18'd0;
+    reg  [17:0] rd_lo   = 18'd0;   // salida registrada de cada trozo del ring
+    reg  [17:0] rd_h0   = 18'd0;
+    reg  [17:0] rd_h1   = 18'd0;
+    reg  [1:0]  rd_sel  = 2'd0;    // {addr[14], addr[11]} del mismo ciclo
+    wire [17:0] rd_data = !rd_sel[1] ? rd_lo : (rd_sel[0] ? rd_h1 : rd_h0);
     reg  [23:0] rgb     = 24'd0;
 
     // _143: ventana activa = PANTALLA COMPLETA (como el MSXnano): cx+1 ∈
@@ -528,7 +554,10 @@ module msx2hdmi_v9968 #(
                     ((cx == wlast) && ((cy < 10'd719) || (cy == 10'd749)));
 
     always @(posedge clk_pixel) begin
-        rd_data <= mem[rd_addr];
+        rd_lo   <= ring_lo[rd_addr[13:0]];
+        rd_h0   <= ring_h0[rd_addr[10:0]];
+        rd_h1   <= ring_h1[rd_addr[10:0]];
+        rd_sel  <= {rd_addr[14], rd_addr[11]};
         rgb     <= win_next ? {rd_data[17:12], 2'b00,
                                rd_data[11:6],  2'b00,
                                rd_data[5:0],   2'b00}

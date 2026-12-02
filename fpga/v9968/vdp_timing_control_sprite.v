@@ -77,7 +77,6 @@ module vdp_timing_control_sprite (
 	output		[1:0]	display_color_transparent,
 	output				display_color_en,
 
-	input		[2:0]	horizontal_offset_l,
 	input				clear_sprite_collision,
 	output				sprite_collision,
 	input				clear_sprite_collision_xy,
@@ -160,9 +159,8 @@ module vdp_timing_control_sprite (
 			reg_screen_mode == c_mode_g5 ||
 			reg_screen_mode == c_mode_g6 ||
 			reg_screen_mode == c_mode_g7 );
-	//	MSXimus _120: la resta del scroll se hace en el SSG al otro lado de
-	//	un registro (era el peor camino de la matriz de rutados: registro ->
-	//	resta 10b -> decode de fases del selector, hasta -1.9ns con CLS 84%)
+	//	MSXimus _120: copia registrada del contador en el SSG (reparte el abanico). Desde HRA! v0.99.2 el marco de lectura
+	//	de los sprites no depende del R#27 (como el del fondo): es screen_pos_x, sin restar nada.
 	assign w_screen_pos_x		= screen_pos_x_ofs;
 
 	// --------------------------------------------------------------------
@@ -226,6 +224,7 @@ module vdp_timing_control_sprite (
 		.selected_plane_num							( w_selected_plane_num						),
 		.selected_attribute							( w_selected_attribute						),
 		.selected_count								( w_selected_count							),
+		.selected_pixel_pos_y						(											),
 		.start_info_collect							( w_start_info_collect						),
 		.sprite_overmap								( sprite_overmap							),
 		.sprite_overmap_id							( sprite_overmap_id							),
@@ -289,7 +288,7 @@ module vdp_timing_control_sprite (
 		.reset_n									( reset_n									),
 		.clk										( clk										),
 		.screen_pos_x								( screen_pos_x								),
-		.pixel_pos_y								( pixel_pos_y								),
+		.screen_pos_y								( screen_pos_y								),
 		.screen_v_active							( screen_v_active							),
 		.sprite_mode2								( w_sprite_mode2							),
 		.clear_sprite_collision						( clear_sprite_collision					),

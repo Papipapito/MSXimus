@@ -13,6 +13,10 @@ module v9958_top(
     input   clk_hdmi,       // v3.0: 74.25 MHz pixel 720p (pll_74 en el top)
     input   clk_hdmi5,      // v3.0: 371.25 MHz TMDS x5
     output  wire [5:0] dbg_bridge, // v3.1: diagnostico del puente {rd_act,hdmi_rst,lock_tgl,nonblack,wr_act,vs_tick}
+    output  wire [7:0]  ovl_x,     // V3.1 overlay del iosys (panel F12): posicion del pixel 256x224, en clk_hdmi
+    output  wire [7:0]  ovl_y,
+    input   wire [14:0] ovl_color, // BGR5 que devuelve textdisp
+    input   wire        ovl_on,    // 1 = tapar la imagen con el overlay
 `endif
     output  wire [5:0] dbg_video,  // DEBUG bring-up 60K r2: {reset_w, video_reset, tick_pal, tick_ntsc, vdp_hdmi_reset, pal_mode}
  //   input   clk_111,
@@ -418,7 +422,11 @@ module v9958_top(
         .dbg_nonblack(dbg_bridge[2]),
         .dbg_lock_tgl(dbg_bridge[3]),
         .dbg_hdmi_rst(dbg_bridge[4]),
-        .dbg_rd_act  (dbg_bridge[5])
+        .dbg_rd_act  (dbg_bridge[5]),
+        .ovl_x       (ovl_x),
+        .ovl_y       (ovl_y),
+        .ovl_color   (ovl_color),
+        .ovl_on      (ovl_on)
     );
 
 `else

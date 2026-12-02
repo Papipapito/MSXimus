@@ -60,7 +60,7 @@ module vdp_sprite_makeup_pixel (
 	input				clk,					//	42.95454MHz
 
 	input		[13:0]	screen_pos_x,
-	input		[7:0]	pixel_pos_y,
+	input		[9:0]	screen_pos_y,			//	MSXimus 18/11: HRA! v0.99.3 vuelve a screen_pos_y (solo la Y de la colision)
 	input				screen_v_active,
 
 	input				sprite_mode2,
@@ -889,7 +889,11 @@ module vdp_sprite_makeup_pixel (
 	end
 
 	// --------------------------------------------------------------------
-	//	[delay 3...15,0,1,2] Mix 16 planes
+	//	[delay 4...15,0,1,2,3] Mix 16 planes
+	//	plane N se elige en la fase N y llega a ff_color_* en la fase N+4.
+	//	MSXimus (HRA! 1df063f, v0.97, 10/11/2026): el arranque de la mezcla y su latch iban en la fase 3 y
+	//	cogian el plano 15 de la ranura anterior (o un hueco con CC = 0): un sprite 0 con CC = 1 salia en
+	//	pantalla (AshGuine III) y con 16 sprites el plano 15 iba un pixel a la derecha. Ahora en la fase 4.
 	// --------------------------------------------------------------------
 	always @( posedge clk ) begin
 		if( !reset_n ) begin
@@ -899,8 +903,8 @@ module vdp_sprite_makeup_pixel (
 			ff_pre_pixel_color_fix			<= 1'b0;
 			ff_pre_pixel_cc0_found			<= 1'b0;
 		end
-		else if( w_sub_phase == 4'd3 ) begin
-			//	最初のスプライトプレーン。w_sub_phase = 3 → 1番目。4 → 2番目。 ... 2 → 16番目。
+		else if( w_sub_phase == 4'd4 ) begin
+			//	最初のスプライトプレーン。w_sub_phase = 4 → 1番目。5 → 2番目。 ... 3 → 16番目。
 			if( reg_sprite_mode3 ) begin
 				//	Sprite mode3 の場合
 				if( ff_color_en ) begin
@@ -927,7 +931,7 @@ module vdp_sprite_makeup_pixel (
 				if( ff_color_en && (ff_color != 4'd0 || reg_color0_opaque) ) begin
 					//	着目プレーンが CC=0 で、かつドットが存在する場合に描画
 					ff_pre_pixel_color_en	<= 1'b1;
-					ff_pre_pixel_color		<= { 4'd0, ff_color };
+					ff_pre_pixel_color		<= { ff_palette_set, ff_color };
 				end
 				else begin
 					ff_pre_pixel_color_en	<= 1'b0;
@@ -943,7 +947,7 @@ module vdp_sprite_makeup_pixel (
 			end
 		end
 		else begin
-			//	２番目以降スプライトプレーン。w_sub_phase = 3 → 1番目。4 → 2番目。 ... 2 → 16番目。
+			//	２番目以降スプライトプレーン。w_sub_phase = 4 → 1番目。5 → 2番目。 ... 3 → 16番目。
 			if( ff_pre_pixel_color_fix ) begin
 				//	hold
 			end
@@ -973,7 +977,7 @@ module vdp_sprite_makeup_pixel (
 					if( ff_color_en && (ff_color != 4'd0 || reg_color0_opaque) ) begin
 						//	着目プレーンが CC=0 で、かつドットが存在する場合に描画
 						ff_pre_pixel_color_en	<= 1'b1;
-						ff_pre_pixel_color		<= ff_color;
+						ff_pre_pixel_color		<= { ff_palette_set, ff_color };
 					end
 				end
 				else begin
@@ -984,8 +988,8 @@ module vdp_sprite_makeup_pixel (
 				if( ff_pre_pixel_color_en ) begin
 					//	既にスプライトを描画済み
 					if( ff_color_cc ) begin
-						//	着目スプライトは CC=1 の場合は、OR合成。
-						ff_pre_pixel_color		<= ff_pre_pixel_color | ff_color;
+						//	パレットグループを保持し、色番号のみ OR 合成する。
+						ff_pre_pixel_color		<= { ff_pre_pixel_color[7:4], ff_pre_pixel_color[3:0] | ff_color };
 					end
 					else begin
 						//	既に描画済みで、着目スプライトは CC=0 の場合は、隠れて見えない。描画せず。
@@ -995,7 +999,7 @@ module vdp_sprite_makeup_pixel (
 				else begin
 					//	初めての描画
 					ff_pre_pixel_color_en	<= 1'b1;
-					ff_pre_pixel_color		<= ff_color;
+					ff_pre_pixel_color		<= { ff_palette_set, ff_color };
 				end
 			end
 			else begin
@@ -1009,7 +1013,9 @@ module vdp_sprite_makeup_pixel (
 
 	//	MSXimus 27/09/2026 = upstream 9917548 (HRA): la colision salta UNA vez por linea; tras leer S#0 no
 	//	vuelve a saltar en esa misma linea (modelo por linea de openMSX; banco tb_collision_once_per_line de HRA).
-	assign w_collision_hit = w_sub_phase != 4'd1 && ff_pre_pixel_color_en && ff_color_en &&
+	//	la fase 4 es el primer plano: ff_pre_pixel_* aun es el pixel anterior, no se compara (antes la 1;
+	//	asi tambien cuenta el plano 13)
+	assign w_collision_hit = w_sub_phase != 4'd4 && ff_pre_pixel_color_en && ff_color_en &&
 		!ff_color_ic && !ff_color_cc &&
 		(ff_pre_pixel_color[3:0] != 4'd0 || (!reg_sprite_mode3 && reg_color0_opaque));
 
@@ -1038,12 +1044,12 @@ module vdp_sprite_makeup_pixel (
 		else if( !ff_sprite_collision && !ff_collision_seen_this_line && w_collision_hit ) begin
 			ff_sprite_collision		<= 1'b1;
 			ff_sprite_collision_x	<= screen_pos_x[11:4] + 9'd12;
-			ff_sprite_collision_y	<= { 2'd0, pixel_pos_y } + 10'd8;
+			ff_sprite_collision_y	<= screen_pos_y + 10'd8;
 		end
 	end
 
 	// --------------------------------------------------------------------
-	//	[delay 9] latch pixel color
+	//	latch pixel color (en cuanto acaba la mezcla de los 16 planos)
 	// --------------------------------------------------------------------
 	always @( posedge clk ) begin
 		if( !reset_n ) begin
@@ -1056,7 +1062,7 @@ module vdp_sprite_makeup_pixel (
 			ff_pixel_color_transparent	<= 2'd0;
 			ff_pixel_color				<= 8'd0;
 		end
-		else if( w_sub_phase == 4'd3 ) begin
+		else if( w_sub_phase == 4'd4 ) begin
 			ff_pixel_color_en			<= ff_pre_pixel_color_en;
 			ff_pixel_color_transparent	<= ff_pre_pixel_color_transparent;
 			ff_pixel_color				<= ff_pre_pixel_color;

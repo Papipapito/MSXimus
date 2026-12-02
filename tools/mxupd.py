@@ -25,10 +25,21 @@ Uso:
         --bitstream msximus.fs --pack pack_bios_msximus.bin [--onda yrw801.bin]
     python tools/mxupd.py info MSXIMUS.UPD
     python tools/mxupd.py publicar --dir <carpeta del servidor> --placa console60k --version 3.8.0 \
-        --bitstream msximus.fs --packs <bios-msxnano-msximus>/packs/msximus [--onda yrw801.bin] [--notas "..."]
+        --bitstream msximus.fs --packs <bios-msxnano-msximus>/packs/msximus [--onda yrw801.bin] [--notas "..."]         [--canal beta]
+    python tools/mxupd.py publicar --dir <carpeta> --placa console138k --version 3.8.9 \
+        --firmware v99=v9990.fs --firmware g3d=geo3d.fs --packs <...>/packs/msximus --onda yrw801.bin [--canal beta]
+
+Los dos firmwares de la 138K (30/11/2026, MXUPDATE 1.7): v99 = V9990 + OPL4 y g3d = V9968 con geo3d + OPL4 (los dos con
+SCC, MSX-Audio y MSX-Music). Con --firmware solo hay Nextor 3, en castellano y en ingles: cuatro .UPD (y cuatro
+completos), con variantes "v99-nextor3", "v99-nextor3-en", "g3d-nextor3" y "g3d-nextor3-en". MXUPDATE 1.7 los ofrece por
+ese prefijo y propone el que hay instalado (mira si responde un V9990 en 63h/64h).
+Los dos firmwares del 60K (01/12/2026, MXUPDATE 1.8): v58 = VDP V9958 clasico y v68 = V9968, del mismo arbol
+(lanzar_campana.ps1 -V9958 / sin el); MXUPDATE 1.8 propone el instalado mirando el puerto #4 del V9968 (9Ch):
+    python tools/mxupd.py publicar --dir <carpeta> --placa console60k --version 3.8.9 \
+        --firmware v58=v9958.fs --firmware v68=v9968.fs --packs <...>/packs/msximus --onda yrw801.bin [--canal beta]
 
 publicar deja en <dir>/tang60k/ (tang138k/, msxnano/) los cuatro .UPD (Nextor 2.1.4 / 3 x castellano / ingles) y el
-manifiesto.txt que lee MXUPDATE /N:
+manifiesto.txt que lee MXUPDATE /N (con --canal beta, en <dir>/tang138k/beta/..., lo que lee MXUPDATE 1.6 /B):
     MSXIMUS-UPD 1
     placa=console60k
     version=3.8.0
@@ -162,10 +173,15 @@ def carpeta_n3(packs):
         sys.exit("no hay carpeta nextor-3* en " + packs)
     return os.path.basename(max(cands, key=clave))
 CARPETAS = {"console60k": "tang60k", "console138k": "tang138k", "msxnano": "msxnano"}   # en el servidor
+# los dos firmwares de cada placa (MXUPDATE los reconoce por el prefijo de la variante): 138K V9990 / V9968 con geo3d
+# (1.7) y 60K V9958 / V9968 / V9968 con geo3d sin OPL4 (1.8)
+FIRMWARES = {"console138k": ("v99", "g3d"), "console60k": ("v58", "v68", "g3d")}   # 60K g3d = V9968 con geo3d, sin OPL4
 
 
 def publicar(a):
     dst = os.path.join(a.dir, CARPETAS[a.placa])
+    if a.canal == "beta":                                       # 30/11/2026: <placa>/beta/, lo que baja MXUPDATE 1.6 /B
+        dst = os.path.join(dst, "beta")
     maq = "msxnano" if a.placa == "msxnano" else "msximus"
     os.makedirs(dst, exist_ok=True)
     if a.notas and len(a.notas) > 60:
@@ -175,11 +191,31 @@ def publicar(a):
         man.append("notas=" + a.notas)
     n3 = carpeta_n3(a.packs)
     print("Nextor 3:", n3)
-    for var, carpeta, pack, corto in VARIANTES:
+    # (prefijo del firmware o "", bitstream, variante, carpeta, pack, nombre corto); con --firmware: solo Nextor 3
+    if a.firmware:
+        if a.placa not in FIRMWARES or a.bitstream:
+            sys.exit("--firmware es solo para la console138k y la console60k, y sin --bitstream")
+        fws = []
+        for f in a.firmware:
+            fw, _, bs = f.partition("=")
+            if fw not in FIRMWARES[a.placa] or not bs:
+                sys.exit("--firmware %s: tiene que ser %s=<bitstream>" % (f, "|".join(FIRMWARES[a.placa])))
+            fws.append((fw, bs))
+        if len(set(fw for fw, _ in fws)) != len(fws):
+            sys.exit("--firmware repetido")
+        lista = [(fw, bs, fw + "-" + var, carpeta, pack, fw + "_" + corto)
+                 for fw, bs in fws for var, carpeta, pack, corto in VARIANTES if var.startswith("nextor3")]
+    elif a.bitstream:
+        lista = [("", a.bitstream, var, carpeta, pack, corto) for var, carpeta, pack, corto in VARIANTES]
+    else:
+        sys.exit("hace falta --bitstream o --firmware")
+    if len(lista) > 8:
+        sys.exit("MXUPDATE 1.8 lee como mucho ocho imagenes por placa (la 1.7, cuatro)")
+    for fw, bs, var, carpeta, pack, corto in lista:
         carpeta = n3 if carpeta == "NEXTOR3" else carpeta
         nombre = "%s_%s.upd" % (a.version.replace(".", ""), corto)
         a2 = argparse.Namespace(o=os.path.join(dst, nombre), placa=a.placa, version=a.version, variante=var,
-                                bitstream=a.bitstream, pack=os.path.join(a.packs, carpeta, pack % maq), onda=None)
+                                bitstream=bs, pack=os.path.join(a.packs, carpeta, pack % maq), onda=None)
         crear(a2)
         man.append("imagen=%s %s %d" % (var, nombre, os.path.getsize(a2.o)))
     if a.onda:                                                  # las ondas solas, para MXUPDATE /O (y la oferta de /N)
@@ -189,11 +225,11 @@ def publicar(a):
         crear(a2)
         man.append("ondas=ondas %s %d" % (nombre, os.path.getsize(a2.o)))
     if a.onda:                                                  # los completos, para MXUPDATE /N /R
-        for var, carpeta, pack, corto in VARIANTES:
+        for fw, bs, var, carpeta, pack, corto in lista:
             carpeta = n3 if carpeta == "NEXTOR3" else carpeta
             nombre = "%s_%s_full.upd" % (a.version.replace(".", ""), corto)
             a2 = argparse.Namespace(o=os.path.join(dst, nombre), placa=a.placa, version=a.version, variante=var,
-                                    bitstream=a.bitstream, pack=os.path.join(a.packs, carpeta, pack % maq), onda=a.onda)
+                                    bitstream=bs, pack=os.path.join(a.packs, carpeta, pack % maq), onda=a.onda)
             crear(a2)
             man.append("completa=%s %s %d" % (var, nombre, os.path.getsize(a2.o)))
     open(os.path.join(dst, "manifiesto.txt"), "w", newline="\n").write("\n".join(man) + "\n")
@@ -217,10 +253,13 @@ def main():
     u.add_argument("--dir", required=True)
     u.add_argument("--placa", required=True)
     u.add_argument("--version", required=True)
-    u.add_argument("--bitstream", required=True)
+    u.add_argument("--bitstream")
+    u.add_argument("--firmware", action="append",
+                   help="138K: v99=/g3d=<bitstream>; 60K: v58=/v68=<bitstream> (solo Nextor 3)")
     u.add_argument("--packs", required=True)
     u.add_argument("--onda")
     u.add_argument("--notas")
+    u.add_argument("--canal", choices=("estable", "beta"), default="estable")
     a = p.parse_args()
     if a.orden == "crear":
         crear(a)
